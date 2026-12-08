@@ -113,9 +113,11 @@ class AliHappClient:
             payload["note"] = str(note)[:500]
         return await self.request("POST", "/user", payload=payload)
 
-    async def update_user(self, username, *, volume_gb=None, group_id=None, expire=None):
+    async def update_user(self, username, *, volume_gb=None, data_limit_bytes=None, group_id=None, expire=None):
         payload = {}
-        if volume_gb is not None:
+        if data_limit_bytes is not None:
+            payload["data_limit"] = int(data_limit_bytes)
+        elif volume_gb is not None:
             payload["data_limit"] = int(volume_gb) * 1024 ** 3
         if group_id is not None:
             payload["group_ids"] = [int(group_id)]
@@ -126,6 +128,26 @@ class AliHappClient:
         return await self.request(
             "PUT", f"/user/{quote(str(username), safe='')}", payload=payload
         )
+
+    async def renew_user(self, username, add_volume_gb):
+        current = await self.get_user(username)
+        user_data = current.get("user", current) if isinstance(current, dict) else {}
+        used_bytes = int(user_data.get("used_traffic") or 0)
+        new_limit = used_bytes + int(add_volume_gb) * 1024 ** 3
+        updated = await self.update_user(
+            username, data_limit_bytes=new_limit
+        )
+        updated_data = updated.get("user", updated) if isinstance(updated, dict) else {}
+        subscription_url = (
+            updated_data.get("subscription_url")
+            or updated_data.get("subscription_link")
+            or updated_data.get("subscription")
+            or user_data.get("subscription_url")
+            or user_data.get("subscription_link")
+            or user_data.get("subscription")
+            or ""
+        )
+        return updated, subscription_url
 
     async def reset_user(self, username):
         return await self.request(
