@@ -4,7 +4,9 @@ import tempfile
 import unittest
 
 from bot import database
-from bot.alihapp import AliHappClient
+from bot.alihapp import (
+    AliHappClient, extract_user_data, extract_subscription_url
+)
 
 
 class PaymentSafetyTests(unittest.TestCase):
@@ -159,6 +161,38 @@ class PaymentSafetyTests(unittest.TestCase):
 
 
 class AliHappClientTests(unittest.IsolatedAsyncioTestCase):
+
+    def test_extract_subscription_url_from_nested_api_envelopes(self):
+        payload = {
+            "data": {
+                "user": {
+                    "username": "customer",
+                    "subscription_url": "https://vpn.example/sub/customer"
+                }
+            }
+        }
+        self.assertEqual(
+            extract_user_data(payload)["username"],
+            "customer"
+        )
+        self.assertEqual(
+            extract_subscription_url(payload),
+            "https://vpn.example/sub/customer"
+        )
+
+    def test_extract_subscription_url_accepts_link_object(self):
+        payload = {
+            "result": {
+                "links": {
+                    "url": "https://vpn.example/sub/customer"
+                }
+            }
+        }
+        self.assertEqual(
+            extract_subscription_url(payload),
+            "https://vpn.example/sub/customer"
+        )
+
     async def test_create_user_uses_panel_protocol_defaults_and_byte_quota(self):
         client = AliHappClient(base_url="https://example.invalid/api", api_key="test-key")
         captured = {}
