@@ -655,7 +655,7 @@ def create_order(
             conn.rollback()
             conn.close()
             raise ValueError("کد تخفیف دیگر معتبر نیست یا ظرفیت استفاده از آن تمام شده است.")
-        if int(discount_percent) != int(coupon_row["percent"]):
+        if int(discount_percent) < int(coupon_row["percent"]):
             conn.rollback()
             conn.close()
             raise ValueError("میزان تخفیف سفارش با کد تخفیف مطابقت ندارد.")
