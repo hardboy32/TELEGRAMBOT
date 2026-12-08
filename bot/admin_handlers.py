@@ -10,7 +10,7 @@ from pyrogram.types import (
 )
 
 from bot.helpers import admin, format_price, save_config
-from bot.alihapp import (
+from bot.سرویس import (
     AliHappClient, AliHappError, extract_user_data, extract_subscription_url
 )
 from bot.keyboards import main_menu
@@ -1217,7 +1217,7 @@ def register(app, config):
 
         if step == "config":
             admin_states.pop(user_id, None)
-            await message.reply_text("این مسیر قدیمی غیرفعال است؛ سفارش‌های جدید فقط به‌صورت خودکار از طریق علی‌هاپ تکمیل می‌شوند.")
+            await message.reply_text("این مسیر قدیمی غیرفعال است؛ سفارش‌های جدید فقط به‌صورت خودکار از طریق سرویس تکمیل می‌شوند.")
             raise StopPropagation
 
         # =====================================================
@@ -1376,7 +1376,7 @@ def register(app, config):
 
         if step in ("manual_sub_service", "manual_sub_username", "manual_sub_config"):
             admin_states.pop(user_id, None)
-            await message.reply_text("ثبت اشتراک دستی غیرفعال است؛ مدیریت اکانت‌ها فقط از طریق علی‌هاپ انجام می‌شود.")
+            await message.reply_text("ثبت اشتراک دستی غیرفعال است؛ مدیریت اکانت‌ها فقط از طریق سرویس انجام می‌شود.")
             raise StopPropagation
 
         # =====================================================
@@ -1829,7 +1829,7 @@ def register(app, config):
 
         if not AliHappClient().configured:
             await query.answer(
-                "⛔ اتصال علی‌هاپ برقرار نیست؛ پرداخت را فعلاً تأیید نکنید تا وجه مشتری بدون سرویس نماند.",
+                "⛔ اتصال سرویس برقرار نیست؛ پرداخت را فعلاً تأیید نکنید تا وجه مشتری بدون سرویس نماند.",
                 show_alert=True
             )
             return
@@ -1849,7 +1849,7 @@ def register(app, config):
             print(f"Approve notification error: {e}")
 
         await query.message.reply_text(
-            f"✅ پرداخت سفارش #{order_id} تأیید شد. در حال ساخت اکانت در علی‌هاپ..."
+            f"✅ پرداخت سفارش #{order_id} تأیید شد. در حال ساخت اکانت در سرویس..."
         )
         # Provision immediately after payment approval; no second admin click.
         await _provision_approved_order(client, query, order_id)
@@ -2004,8 +2004,8 @@ def register(app, config):
 
         # When AliHapp is configured, provision the VPN user directly.
         # All provisioning must go through AliHapp; no legacy manual fallback.
-        alihapp = AliHappClient()
-        if alihapp.configured:
+        سرویس = AliHappClient()
+        if سرویس.configured:
             try:
                 service = get_service(order.get("service_id")) if order.get("service_id") else None
                 volume_gb = int(order.get("volume_gb") or (service or {}).get("volume_gb") or 0)
@@ -2014,13 +2014,13 @@ def register(app, config):
                     raise AliHappError("حجم سرویس یا نام کاربری سفارش معتبر نیست.")
 
                 if str(order.get("order_type") or "buy").lower() == "renew":
-                    api_user, subscription_url = await alihapp.renew_user(
+                    api_user, subscription_url = await سرویس.renew_user(
                         username=username,
                         add_volume_gb=volume_gb,
                     )
                     group_name = "تمدید اشتراک موجود"
                 else:
-                    api_user = await alihapp.create_user(
+                    api_user = await سرویس.create_user(
                         username=username,
                         volume_gb=volume_gb,
                         note=f"Hermes order #{order_id}",
@@ -2029,7 +2029,7 @@ def register(app, config):
                     subscription_url = extract_subscription_url(api_user)
                 if not subscription_url:
                     raise AliHappError(
-                        "کاربر در علی‌هاپ ساخته شد، اما لینک اشتراک در پاسخ API نبود. "
+                        "کاربر در سرویس ساخته شد، اما لینک اشتراک در پاسخ API نبود. "
                         "برای جلوگیری از ساخت تکراری، این سفارش را دوباره ثبت نکنید؛ اطلاعات کاربر را در پنل بررسی کنید."
                     )
 
@@ -2057,32 +2057,32 @@ def register(app, config):
                     print(f"AliHapp customer notification error for order #{order_id}: {send_error}")
 
                 await query.message.reply_text(
-                    f"✅ سرویس سفارش #{order_id} در علی‌هاپ ساخته و ثبت شد.\n"
+                    f"✅ سرویس سفارش #{order_id} در سرویس ساخته و ثبت شد.\n"
                     f"🌍 گروه: {html.escape(group_name)}\n"
                     f"💾 حجم: {volume_gb}GB",
                     parse_mode=enums.ParseMode.HTML,
                 )
-                await query.answer("سرویس در علی‌هاپ ساخته شد.")
+                await query.answer("سرویس در سرویس ساخته شد.")
                 return
             except AliHappError as exc:
                 await query.message.reply_text(
                     f"❌ ساخت خودکار سرویس انجام نشد:\n{html.escape(str(exc))}\n\n"
-                    "هیچ اشتراکی در Hermes ثبت نشد. قبل از سفارش مجدد یا اقدام دوباره، وجود نام کاربری و وضعیت حجم را در علی‌هاپ بررسی کنید تا سرویس یا حجم تکراری ساخته نشود.",
+                    "هیچ اشتراکی در Hermes ثبت نشد. قبل از سفارش مجدد یا اقدام دوباره، وجود نام کاربری و وضعیت حجم را در سرویس بررسی کنید تا سرویس یا حجم تکراری ساخته نشود.",
                     parse_mode=enums.ParseMode.HTML,
                 )
-                await query.answer("خطا در اتصال علی‌هاپ", show_alert=True)
+                await query.answer("خطا در اتصال سرویس", show_alert=True)
                 return
             except Exception as exc:
                 print(f"AliHapp provisioning error for order #{order_id}: {exc}")
                 await query.message.reply_text(
-                    "❌ هنگام ساخت سرویس در علی‌هاپ خطای غیرمنتظره رخ داد. "
+                    "❌ هنگام ساخت سرویس در سرویس خطای غیرمنتظره رخ داد. "
                     "قبل از تلاش دوباره، وجود نام کاربری را در پنل بررسی کنید."
                 )
                 await query.answer("خطای ساخت سرویس", show_alert=True)
                 return
 
         await query.answer(
-            "⛔ اتصال علی‌هاپ تنظیم نشده است؛ ثبت دستی کانفیگ برای سفارش‌های جدید غیرفعال است.",
+            "⛔ اتصال سرویس تنظیم نشده است؛ ثبت دستی کانفیگ برای سفارش‌های جدید غیرفعال است.",
             show_alert=True
         )
 
@@ -2938,7 +2938,7 @@ def register(app, config):
 
         if status == "approved" or order.get("status") == "approved":
             await query.answer(
-                "تأیید پرداخت فقط از دکمه «تأیید پرداخت» در سفارشِ دارای رسید انجام می‌شود تا اکانت علی‌هاپ خودکار ساخته شود.",
+                "تأیید پرداخت فقط از دکمه «تأیید پرداخت» در سفارشِ دارای رسید انجام می‌شود تا اکانت سرویس خودکار ساخته شود.",
                 show_alert=True
             )
             return
@@ -3019,32 +3019,32 @@ def register(app, config):
             linked_sub = get_subscription_by_order(order_id)
             if linked_sub and str(linked_sub.get("status") or "").lower() != "deleted":
                 await query.answer(
-                    "ابتدا اکانت این اشتراک را از دکمه «حذف اکانت از علی‌هاپ» حذف کنید؛ سپس سفارش را پاک کنید.",
+                    "ابتدا اکانت این اشتراک را از دکمه «حذف اکانت از سرویس» حذف کنید؛ سپس سفارش را پاک کنید.",
                     show_alert=True
                 )
                 return
 
             username = str(order.get("username") or "").strip()
             if order.get("status") == "approved" and username:
-                alihapp = AliHappClient()
-                if not alihapp.configured:
+                سرویس = AliHappClient()
+                if not سرویس.configured:
                     await query.answer(
-                        "برای حذف امن این سفارش، ابتدا اتصال علی‌هاپ را فعال کنید.",
+                        "برای حذف امن این سفارش، ابتدا اتصال سرویس را فعال کنید.",
                         show_alert=True
                     )
                     return
                 try:
-                    remote_user = await alihapp.get_user(username)
+                    remote_user = await سرویس.get_user(username)
                     if remote_user:
                         await query.answer(
-                            "این نام کاربری هنوز در علی‌هاپ وجود دارد؛ ابتدا اکانت را از علی‌هاپ حذف کنید.",
+                            "این نام کاربری هنوز در سرویس وجود دارد؛ ابتدا اکانت را از سرویس حذف کنید.",
                             show_alert=True
                         )
                         return
                 except AliHappError as exc:
                     if "404" not in str(exc) and "not found" not in str(exc).lower():
                         await query.answer(
-                            "وضعیت اکانت در علی‌هاپ مشخص نشد؛ برای جلوگیری از حذف اشتباه، سفارش نگه داشته شد.",
+                            "وضعیت اکانت در سرویس مشخص نشد؛ برای جلوگیری از حذف اشتباه، سفارش نگه داشته شد.",
                             show_alert=True
                         )
                         return
@@ -3169,7 +3169,7 @@ def register(app, config):
                         value /= 1024
                     return f"{value:.2f} TB"
                 text += (
-                    "\n🌐 وضعیت علی‌هاپ: " + str(api_user.get("status") or "نامشخص")
+                    "\n🌐 وضعیت سرویس: " + str(api_user.get("status") or "نامشخص")
                     + "\n💾 حجم کل: " + ("نامحدود" if limit <= 0 else _bytes_label(limit))
                     + "\n📤 مصرف‌شده: " + _bytes_label(used)
                     + "\n📥 باقی‌مانده: " + ("نامحدود" if limit <= 0 else _bytes_label(max(0, limit-used)))
@@ -3177,9 +3177,9 @@ def register(app, config):
                 )
                 api_url = api_user.get("subscription_url") or api_user.get("subscription_link") or api_user.get("subscription")
                 if api_url:
-                    text += f"\n🔗 لینک علی‌هاپ:\n{html.escape(str(api_url))}"
+                    text += f"\n🔗 لینک سرویس:\n{html.escape(str(api_url))}"
             except Exception as api_error:
-                text += f"\n⚠️ دریافت اطلاعات علی‌هاپ ناموفق بود: {html.escape(str(api_error))}"
+                text += f"\n⚠️ دریافت اطلاعات سرویس ناموفق بود: {html.escape(str(api_error))}"
         if sub.get("subscription_url"):
             text += f"\n🔗 لینک:\n{sub['subscription_url']}"
 
@@ -3194,7 +3194,7 @@ def register(app, config):
                 InlineKeyboardButton("⏸ توقف سرویس", callback_data=f"admin_api_status_disabled_{sub_id}")
             ],
             [
-                InlineKeyboardButton("🗑 حذف اکانت از علی‌هاپ", callback_data=f"admin_api_delete_{sub_id}")
+                InlineKeyboardButton("🗑 حذف اکانت از سرویس", callback_data=f"admin_api_delete_{sub_id}")
             ],
             [
                 InlineKeyboardButton(
@@ -3230,7 +3230,7 @@ def register(app, config):
         try:
             await AliHappClient().reset_user(sub["username"])
             clear_subscription_alerts(sub_id)
-            await query.answer("مصرف حجم در علی‌هاپ ریست شد.")
+            await query.answer("مصرف حجم در سرویس ریست شد.")
             query.data = f"admin_s_{sub_id}"
             await admin_sub_manage(client, query)
         except Exception as exc:
@@ -3250,7 +3250,7 @@ def register(app, config):
         try:
             await AliHappClient().update_user(sub["username"], status=status)
             update_subscription_status(sub_id, status)
-            await query.answer("وضعیت اکانت در علی‌هاپ تغییر کرد.")
+            await query.answer("وضعیت اکانت در سرویس تغییر کرد.")
             query.data = f"admin_s_{sub_id}"
             await admin_sub_manage(client, query)
         except Exception as exc:
@@ -3266,7 +3266,7 @@ def register(app, config):
             await query.answer("اشتراک پیدا نشد.", show_alert=True)
             return
         await query.message.edit_text(
-            f"⚠️ اکانت <code>{html.escape(str(sub['username']))}</code> از پنل علی‌هاپ حذف شود؟\n"
+            f"⚠️ اکانت <code>{html.escape(str(sub['username']))}</code> از پنل سرویس حذف شود؟\n"
             "این کار دسترسی VPN را قطع می‌کند و قابل برگشت نیست.",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("بله، حذف اکانت", callback_data=f"admin_api_delete_yes_{sub_id}")],
@@ -3288,7 +3288,7 @@ def register(app, config):
         try:
             await AliHappClient().delete_user(sub["username"])
             update_subscription_fields(sub_id, subscription_url="", config_text="", status="deleted")
-            await query.message.edit_text("🗑 اکانت از علی‌هاپ حذف شد؛ سابقه سفارش در Hermes باقی ماند.")
+            await query.message.edit_text("🗑 اکانت از سرویس حذف شد؛ سابقه سفارش در Hermes باقی ماند.")
             await query.answer("اکانت حذف شد.")
         except Exception as exc:
             await query.answer(f"خطا: {str(exc)[:180]}", show_alert=True)
@@ -3299,7 +3299,7 @@ def register(app, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
         await query.answer(
-            "این عملیات دستی غیرفعال است؛ اطلاعات سرویس فقط از علی‌هاپ مدیریت می‌شود.",
+            "این عملیات دستی غیرفعال است؛ اطلاعات سرویس فقط از سرویس مدیریت می‌شود.",
             show_alert=True
         )
 
@@ -3310,7 +3310,7 @@ def register(app, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
         await query.answer(
-            "این عملیات دستی غیرفعال است؛ اطلاعات سرویس فقط از علی‌هاپ مدیریت می‌شود.",
+            "این عملیات دستی غیرفعال است؛ اطلاعات سرویس فقط از سرویس مدیریت می‌شود.",
             show_alert=True
         )
 
@@ -3321,7 +3321,7 @@ def register(app, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
         await query.answer(
-            "این عملیات دستی غیرفعال است؛ اطلاعات سرویس فقط از علی‌هاپ مدیریت می‌شود.",
+            "این عملیات دستی غیرفعال است؛ اطلاعات سرویس فقط از سرویس مدیریت می‌شود.",
             show_alert=True
         )
 
@@ -3332,7 +3332,7 @@ def register(app, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
         await query.answer(
-            "این عملیات دستی غیرفعال است؛ اطلاعات سرویس فقط از علی‌هاپ مدیریت می‌شود.",
+            "این عملیات دستی غیرفعال است؛ اطلاعات سرویس فقط از سرویس مدیریت می‌شود.",
             show_alert=True
         )
 
@@ -3353,7 +3353,7 @@ def register(app, config):
             return
 
         await query.message.edit_text(
-            f"🗑 حذف اشتراک #{sub_id} از فهرست Hermes؟\n\nاکانت VPN در علی‌هاپ حذف نمی‌شود و همچنان فعال می‌ماند. برای قطع سرویس، از دکمه «حذف اکانت از علی‌هاپ» استفاده کنید.",
+            f"🗑 حذف اشتراک #{sub_id} از فهرست Hermes؟\n\nاکانت VPN در سرویس حذف نمی‌شود و همچنان فعال می‌ماند. برای قطع سرویس، از دکمه «حذف اکانت از سرویس» استفاده کنید.",
             reply_markup=InlineKeyboardMarkup(
                 [
                     [
@@ -3451,7 +3451,7 @@ def register(app, config):
         ]
         if active_remote:
             await query.answer(
-                "برای جلوگیری از باقی‌ماندن اکانت فعال، ابتدا هر اشتراک را از دکمه «حذف اکانت از علی‌هاپ» حذف کنید؛ سپس ریست را انجام دهید.",
+                "برای جلوگیری از باقی‌ماندن اکانت فعال، ابتدا هر اشتراک را از دکمه «حذف اکانت از سرویس» حذف کنید؛ سپس ریست را انجام دهید.",
                 show_alert=True
             )
             return
@@ -3472,7 +3472,7 @@ def register(app, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
         await query.answer(
-            "این عملیات دستی غیرفعال است؛ اطلاعات سرویس فقط از علی‌هاپ مدیریت می‌شود.",
+            "این عملیات دستی غیرفعال است؛ اطلاعات سرویس فقط از سرویس مدیریت می‌شود.",
             show_alert=True
         )
 
@@ -3763,7 +3763,7 @@ def register(app, config):
 
         await query.message.reply_text(
             "✅ پاداش به عنوان اعمال‌شده ثبت شد.\n\n"
-            "⚠️ پاداش ۱۰GB هنوز خودکار به علی‌هاپ منتقل نمی‌شود و باید در پنل علی‌هاپ برای کاربر اعمال شود."
+            "⚠️ پاداش ۱۰GB هنوز خودکار به سرویس منتقل نمی‌شود و باید در پنل سرویس برای کاربر اعمال شود."
         )
 
     # =========================================================
