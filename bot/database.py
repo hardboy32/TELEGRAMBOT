@@ -113,6 +113,18 @@ def init_db():
     """)
 
     cur.execute("""
+        CREATE TABLE IF NOT EXISTS free_test_claims (
+            user_id INTEGER PRIMARY KEY,
+            username TEXT NOT NULL,
+            subscription_id INTEGER,
+            expires_at INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'provisioning',
+            created_at TEXT NOT NULL,
+            expired_at TEXT
+        )
+    """)
+
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY,
             value TEXT
@@ -2301,3 +2313,78 @@ def clear_subscription_alerts_by_username(username):
     )
     conn.commit()
     conn.close()
+
+
+def claim_free_test(user_id, username, expires_at):
+    conn = get_connection()
+    cur = conn.execute(
+        """INSERT OR IGNORE INTO free_test_claims
+           (user_id, username, expires_at, status, created_at)
+           VALUES (?, ?, ?, 'provisioning', ?)""",
+        (int(user_id), str(username), int(expires_at), now())
+    )
+    claimed = cur.rowcount == 1
+    conn.commit()
+    conn.close()
+    return claimed
+
+
+def complete_free_test(user_id, subscription_id):
+    conn = get_connection()
+    cur = conn.execute(
+        """UPDATE free_test_claims SET subscription_id = ?, status = 'active'
+           WHERE user_id = ? AND status = 'provisioning'""",
+        (int(subscription_id), int(user_id))
+    )
+    changed = cur.rowcount == 1
+    conn.commit()
+    conn.close()
+    return changed
+
+
+def release_free_test_claim(user_id):
+    conn = get_connection()
+    cur = conn.execute(
+        "DELETE FROM free_test_claims WHERE user_id = ? AND status = 'provisioning'",
+        (int(user_id),)
+    )
+    changed = cur.rowcount == 1
+    conn.commit()
+    conn.close()
+    return changed
+
+
+def get_due_free_tests(timestamp=None):
+    import time
+    timestamp = int(timestamp if timestamp is not None else time.time())
+    conn = get_connection()
+    rows = conn.execute(
+        """SELECT * FROM free_test_claims
+           WHERE status = 'active' AND expires_at <= ? ORDER BY expires_at ASC""",
+        (timestamp,)
+    ).fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
+
+
+def mark_free_test_expired(user_id):
+    conn = get_connection()
+    cur = conn.execute(
+        """UPDATE free_test_claims SET status = 'expired', expired_at = ?
+           WHERE user_id = ? AND status = 'active'""",
+        (now(), int(user_id))
+    )
+    changed = cur.rowcount == 1
+    conn.commit()
+    conn.close()
+    return changed
+
+
+def is_free_test_username(username):
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT 1 FROM free_test_claims WHERE LOWER(username) = LOWER(?) LIMIT 1",
+        (str(username or '').strip(),)
+    ).fetchone()
+    conn.close()
+    return row is not None
