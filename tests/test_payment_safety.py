@@ -7,6 +7,20 @@ from bot import database
 from bot.alihapp import (
     AliHappClient, extract_user_data, extract_subscription_url
 )
+from bot.helpers import append_username_suffix
+
+
+class UsernameSuffixTests(unittest.TestCase):
+    def test_appends_five_digit_suffix_and_normalizes_case(self):
+        self.assertEqual(append_username_suffix("Pari", "12345"), "pari_12345")
+
+    def test_rejects_base_name_that_would_exceed_panel_limit(self):
+        with self.assertRaises(ValueError):
+            append_username_suffix("a" * 27, "12345")
+
+    def test_rejects_non_five_digit_suffix(self):
+        with self.assertRaises(ValueError):
+            append_username_suffix("pari", "1234")
 
 
 class PaymentSafetyTests(unittest.TestCase):
