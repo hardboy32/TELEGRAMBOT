@@ -1752,6 +1752,15 @@ def is_partner(user_id):
     return bool(row)
 
 
+def get_partners():
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT user_id, created_at FROM partners WHERE active = 1 ORDER BY created_at DESC"
+    ).fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
+
+
 def create_wallet_order(user_id, service_id, service_name, order_type, username,
                         original_price, discount_percent, final_price, coupon=None,
                         volume_gb=None):
