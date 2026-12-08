@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from bot import database
+from bot.alihapp import AliHappClient
 
 
 class PaymentSafetyTests(unittest.TestCase):
@@ -25,6 +26,23 @@ class PaymentSafetyTests(unittest.TestCase):
             order_type="buy", username="customer", original_price=1000,
             discount_percent=0, final_price=1000
         )
+
+    def test_order_volume_is_persisted_for_remote_provisioning(self):
+        order_id = database.create_order(
+            user_id=100, service_id=None, service_name="Custom 50GB",
+            order_type="buy", username="customer", original_price=350000,
+            discount_percent=0, final_price=350000, volume_gb=50
+        )
+        self.assertEqual(database.get_order(order_id)["volume_gb"], 50)
+
+    def test_wallet_topup_partial_payment_credits_wallet_when_completed(self):
+        invoice_id = database.create_wallet_topup_invoice(100, 500000)
+        self.assertTrue(database.set_invoice_receipt(invoice_id, "topup-receipt"))
+        result = database.record_invoice_partial_payment(
+            invoice_id, 500000, created_by=9
+        )
+        self.assertTrue(result["completed"])
+        self.assertEqual(database.get_wallet_balance(100), 550000)
 
     def test_multiple_pending_orders_are_independent(self):
         first = self._order()
@@ -138,6 +156,26 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertTrue(database.delete_order(order_id))
         self.assertIsNone(database.get_order(order_id))
         self.assertIsNone(database.get_subscription(subscription_id))
+
+
+class AliHappClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_create_user_uses_panel_protocol_defaults_and_byte_quota(self):
+        client = AliHappClient(base_url="https://example.invalid/api", api_key="test-key")
+        captured = {}
+
+        async def fake_request(method, path, *, payload=None):
+            captured.update({"method": method, "path": path, "payload": payload})
+            return {"username": "customer"}
+
+        client.request = fake_request
+        await client.create_user("customer", 20, note="Hermes order #1")
+
+        self.assertEqual(captured["method"], "POST")
+        self.assertEqual(captured["path"], "/user")
+        self.assertEqual(captured["payload"]["username"], "customer")
+        self.assertEqual(captured["payload"]["proxy_settings"], {})
+        self.assertEqual(captured["payload"]["data_limit"], 20 * 1024 ** 3)
+        self.assertEqual(captured["payload"]["data_limit_reset_strategy"], "no_reset")
 
 
 if __name__ == "__main__":
