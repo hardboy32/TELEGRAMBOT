@@ -1716,12 +1716,16 @@ def create_wallet_topup_invoice(user_id, amount):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("BEGIN IMMEDIATE")
+    pending_order = cur.execute(
+        "SELECT id FROM orders WHERE user_id = ? AND status = 'pending' LIMIT 1",
+        (user_id,)
+    ).fetchone()
     pending = cur.execute("""
         SELECT id FROM invoices
         WHERE user_id = ? AND status = 'pending' AND approval_required = 1
         LIMIT 1
     """, (user_id,)).fetchone()
-    if pending:
+    if pending_order or pending:
         conn.rollback()
         conn.close()
         raise ValueError("یک پرداخت در انتظار بررسی دارید؛ ابتدا همان پرداخت را تکمیل کنید.")
