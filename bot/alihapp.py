@@ -3,6 +3,7 @@
 The API key is read only from ALIHAPP_API_KEY. Never put it in config.json
 or commit it to the repository.
 """
+import asyncio
 import os
 from urllib.parse import quote
 
@@ -11,6 +12,11 @@ import aiohttp
 
 class AliHappError(RuntimeError):
     pass
+
+
+# A renewal is a read-modify-write operation. Serialize it per username so
+# simultaneous paid renewals cannot overwrite each other's volume increase.
+_RENEW_LOCKS = {}
 
 
 def extract_user_data(payload):
@@ -136,22 +142,25 @@ class AliHappClient:
         )
 
     async def renew_user(self, username, add_volume_gb):
-        current = await self.get_user(username)
-        user_data = extract_user_data(current)
-        current_limit = int(user_data.get("data_limit") or 0)
-        if current_limit <= 0:
-            raise AliHappError(
-                "سقف حجم کاربر در علی‌هاپ نامحدود یا نامشخص است؛ تمدید حجمی خودکار انجام نشد."
+        normalized_username = str(username).strip().casefold()
+        lock = _RENEW_LOCKS.setdefault(normalized_username, asyncio.Lock())
+        async with lock:
+            current = await self.get_user(username)
+            user_data = extract_user_data(current)
+            current_limit = int(user_data.get("data_limit") or 0)
+            if current_limit <= 0:
+                raise AliHappError(
+                    "سقف حجم کاربر در علی‌هاپ نامحدود یا نامشخص است؛ تمدید حجمی خودکار انجام نشد."
+                )
+            # Increase the existing cap, preserving any unused traffic.
+            new_limit = current_limit + int(add_volume_gb) * 1024 ** 3
+            # Renewals must also reactivate an account that AliHapp marked
+            # disabled after expiry; otherwise added traffic can remain unusable.
+            updated = await self.update_user(
+                username, data_limit_bytes=new_limit, status="active"
             )
-        # Increase the existing cap, preserving any unused traffic.
-        new_limit = current_limit + int(add_volume_gb) * 1024 ** 3
-        # Renewals must also reactivate an account that AliHapp marked
-        # disabled after expiry; otherwise added traffic can remain unusable.
-        updated = await self.update_user(
-            username, data_limit_bytes=new_limit, status="active"
-        )
-        subscription_url = extract_subscription_url(updated) or extract_subscription_url(current)
-        return updated, subscription_url
+            subscription_url = extract_subscription_url(updated) or extract_subscription_url(current)
+            return updated, subscription_url
 
     async def reset_user(self, username):
         return await self.request(
