@@ -40,6 +40,55 @@ from bot.remote_state_monitor import (
 # Deployment source marker: this file belongs to the current main branch.
 
 
+def _read_dotenv_file():
+    """Read a local .env file as a fallback for hosts that don't export it."""
+    values = {}
+    env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    if not os.path.isfile(env_path):
+        return values
+
+    try:
+        with open(env_path, "r", encoding="utf-8-sig") as env_file:
+            for raw_line in env_file:
+                line = raw_line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("export "):
+                    line = line[7:].strip()
+                if "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                key = key.strip()
+                value = value.strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+                    value = value[1:-1]
+                if key:
+                    values[key.upper()] = value
+    except OSError as exc:
+        print(f"Warning: could not read local .env file: {exc}")
+
+    return values
+
+
+def _secret_value(name, config, dotenv_values):
+    # Host-provided environment variables always take priority.
+    value = os.environ.get(name)
+    if value is None:
+        # Some hosting panels normalize variable-name casing.
+        for key, candidate in os.environ.items():
+            if key.upper() == name.upper():
+                value = candidate
+                break
+    if value is None or not str(value).strip():
+        value = dotenv_values.get(name.upper())
+    if value is None or not str(value).strip():
+        value = config.get(name.lower())
+    if value is None:
+        return None
+    value = str(value).strip()
+    return value or None
+
+
 def load_config():
 
     if not os.path.exists(
@@ -61,17 +110,13 @@ def load_config():
     # Enable the one-time 500MB / one-hour trial for existing deployments too.
     config["free_test_enabled"] = True
 
-    api_id = os.getenv(
-        "API_ID"
-    )
-
-    api_hash = os.getenv(
-        "API_HASH"
-    )
-
-    bot_token = os.getenv(
-        "BOT_TOKEN"
-    )
+    # Support standard host variables, a local .env file, and legacy config keys.
+    # This helps deployments on hosts that store .env files instead of exporting
+    # variables into the Python process.
+    dotenv_values = _read_dotenv_file()
+    api_id = _secret_value("API_ID", config, dotenv_values)
+    api_hash = _secret_value("API_HASH", config, dotenv_values)
+    bot_token = _secret_value("BOT_TOKEN", config, dotenv_values)
 
     if not api_id:
         raise RuntimeError(
