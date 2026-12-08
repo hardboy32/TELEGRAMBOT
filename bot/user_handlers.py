@@ -28,7 +28,8 @@ from bot.database import (
     get_customer_balance,
     get_available_customer_balance,
     get_customer_ledger,
-    get_user_invoices
+    get_user_invoices,
+    get_setting
 )
 
 from bot.helpers import (
@@ -358,13 +359,6 @@ def register(app, config):
 
             services = get_services(True)
 
-            if not services:
-                await message.reply_text(
-                    no_services(),
-                    reply_markup=_menu(config, user_id)
-                )
-                return
-
             services_map = {}
 
             for s in services:
@@ -391,7 +385,7 @@ def register(app, config):
             await message.reply_text(
                 "🛒 سرویس موردنظر را انتخاب کنید:\n\n"
                 f"{_customer_balance_text(user_id)}",
-                reply_markup=services_reply_keyboard(services)
+                reply_markup=services_reply_keyboard(services, include_custom=True)
             )
 
             return
@@ -687,12 +681,17 @@ def register(app, config):
 
             services_map = state.get("services_map") or {}
 
+            if text == "✏️ انتخاب حجم دلخواه":
+                user_states[user_id] = {
+                    "step": "custom_volume", "order_type": state.get("order_type", "buy"),
+                    "username": state.get("username"), "discount": state.get("discount", 0),
+                    "coupon": state.get("coupon")
+                }
+                await message.reply_text("💾 حجم دلخواه را به گیگابایت وارد کنید.\nحداقل خرید یا تمدید: ۱۰ گیگابایت")
+                return
+
             if text not in services_map:
-
-                await message.reply_text(
-                    "لطفاً یکی از سرویس‌های لیست را انتخاب کنید."
-                )
-
+                await message.reply_text("لطفاً یکی از بسته‌ها یا «انتخاب حجم دلخواه» را انتخاب کنید.")
                 return
 
             service_id = services_map[text]
@@ -856,8 +855,37 @@ def register(app, config):
                 f"✅ نام کاربری: {username}\n\n"
                 f"{_customer_balance_text(user_id)}\n\n"
                 "📦 سرویس موردنظر برای تمدید را انتخاب کنید:",
-                reply_markup=services_reply_keyboard(services)
+                reply_markup=services_reply_keyboard(services, include_custom=True)
             )
+            return
+
+        # دریافت حجم دلخواه؛ حداقل ۱۰ گیگابایت
+        if state and state.get("step") == "custom_volume":
+            try:
+                volume_gb = int(text.replace(",", "").replace("٬", "").strip())
+                if volume_gb < 10 or volume_gb > 100000:
+                    raise ValueError
+            except ValueError:
+                await message.reply_text("❌ حجم باید عدد صحیح و بین ۱۰ تا ۱۰۰٬۰۰۰ گیگابایت باشد.")
+                return
+            unit_price = int(get_setting("price_per_gb", "7000") or 7000)
+            if unit_price <= 0:
+                await message.reply_text("⛔ قیمت هر گیگ توسط مدیریت تنظیم نشده است.")
+                return
+            total = volume_gb * unit_price
+            service = {"id": None, "name": f"حجم دلخواه {volume_gb}GB", "volume_gb": volume_gb, "price": total}
+            state.update({"volume_gb": volume_gb, "unit_price": unit_price, "total_price": total, "service_name": service["name"]})
+            state["step"] = "confirm" if state.get("order_type") == "renew" else "username"
+            user_states[user_id] = state
+            if state.get("order_type") == "renew":
+                discount = int(state.get("discount", 0))
+                _, final_price = calc(total, discount)
+                await message.reply_text(order_text(service, state.get("username"), discount, final_price, "renew", balance=get_available_customer_balance(user_id)), reply_markup=confirm_order_keyboard())
+            else:
+                await message.reply_text(
+                    f"📦 حجم انتخابی: {volume_gb}GB\n💰 قیمت هر گیگ: {format_price(unit_price)} تومان\n💵 مبلغ کل: {format_price(total)} تومان\n\n👤 حالا نام کاربری دلخواه خود را ارسال کنید (بدون @):",
+                    reply_markup=payment_reply_keyboard(admin(user_id, config))
+                )
             return
 
         # انتخاب آموزش
@@ -932,7 +960,10 @@ def register(app, config):
 
             if text == "✅ تأیید سفارش":
 
-                service = get_service(state["service_id"])
+                service = (
+                    {"id": None, "name": state.get("service_name"), "volume_gb": int(state.get("volume_gb") or 0), "price": int(state.get("total_price") or 0)}
+                    if state.get("volume_gb") else get_service(state.get("service_id"))
+                )
 
                 if not service:
 
@@ -962,7 +993,8 @@ def register(app, config):
                         original_price=service["price"],
                         discount_percent=discount,
                         final_price=final_price,
-                        coupon=coupon
+                        coupon=coupon,
+                        volume_gb=state.get("volume_gb") or service.get("volume_gb")
                     )
                 except ValueError as e:
                     await message.reply_text(f"⛔ {e}")
@@ -1058,8 +1090,9 @@ def register(app, config):
             state["username"] = username
             state["step"] = "confirm"
 
-            service = get_service(
-                state["service_id"]
+            service = (
+                {"id": None, "name": state.get("service_name"), "volume_gb": int(state.get("volume_gb") or 0), "price": int(state.get("total_price") or 0)}
+                if state.get("volume_gb") else get_service(state.get("service_id"))
             )
 
             discount = state.get(
