@@ -152,6 +152,14 @@ async def main():
             app
         )
 
+        # Wallet balances and every financial transaction are backed up in
+        # Telegram. Never accept customer payments while configured backup
+        # storage is unavailable.
+        if storage_enabled() and not storage_started:
+            raise RuntimeError(
+                "اتصال کانال‌های بکاپ تلگرام برقرار نشد؛ برای جلوگیری از ثبت پرداخت و موجودی بدون بکاپ، ربات شروع نمی‌شود."
+            )
+
         # Detect the one-time reset from the Telegram-pinned config snapshot.
         # This also survives hosts that replace the container filesystem.
         remote_setup_done = False
