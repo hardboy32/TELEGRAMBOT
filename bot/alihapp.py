@@ -64,6 +64,38 @@ class AliHappClient:
     async def users(self):
         return await self.request("GET", "/users")
 
+    async def resolve_group(self, service_name):
+        """Match a product name to exactly one configured country group."""
+        name = str(service_name or "").casefold()
+        countries = {
+            "germany": ("germany", "deutschland", "آلمان", "جرمنی"),
+            "netherlands": ("netherlands", "holland", "nederland", "هلند"),
+            "turkey": ("turkey", "türkiye", "turkiye", "ترکیه", "تورکیه"),
+        }
+        selected = [
+            country for country, aliases in countries.items()
+            if any(alias.casefold() in name for alias in aliases)
+        ]
+        if len(selected) != 1:
+            raise AliHappError(
+                "کشور سرویس از نام محصول مشخص نیست؛ نام سرویس باید آلمان، هلند یا ترکیه را مشخص کند."
+            )
+
+        result = await self.groups()
+        groups = result.get("groups", []) if isinstance(result, dict) else []
+        aliases = countries[selected[0]]
+        matches = [
+            group for group in groups
+            if isinstance(group, dict)
+            and any(alias.casefold() in str(group.get("name", "")).casefold() for alias in aliases)
+        ]
+        if len(matches) != 1:
+            raise AliHappError(
+                f"برای {selected[0]} باید دقیقاً یک گروه در علی‌هاپ وجود داشته باشد؛ "
+                f"تعداد گروه‌های منطبق: {len(matches)}."
+            )
+        return int(matches[0]["id"]), str(matches[0].get("name") or selected[0])
+
     async def get_user(self, username):
         return await self.request("GET", f"/user/{quote(str(username), safe='')}")
 
