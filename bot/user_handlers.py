@@ -1,5 +1,8 @@
 import html
+import io
 import secrets
+
+import qrcode
 from datetime import datetime, timezone
 from pyrogram import filters, enums, StopPropagation
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
@@ -92,6 +95,27 @@ def _format_api_expire(value):
 
 def _api_status_label(status):
     return {'active':'فعال 🟢','disabled':'غیرفعال 🔴','on_hold':'متوقف موقت 🟠','limited':'اتمام حجم ⚠️','expired':'منقضی‌شده ⛔'}.get(str(status or '').lower(), str(status or 'نامشخص'))
+
+def _subscription_delivery_keyboard(subscription_id, url, *, include_delete=False):
+    rows = []
+    if url:
+        rows.append([InlineKeyboardButton("🔗 باز کردن لینک اشتراک", url=url)])
+        rows.append([InlineKeyboardButton("📱 دریافت QR Code", callback_data=f"sub_qr_{int(subscription_id)}")])
+    if include_delete:
+        rows.append([InlineKeyboardButton("🗑 حذف از فهرست ربات", callback_data=f"user_delete_sub_{int(subscription_id)}")])
+    return InlineKeyboardMarkup(rows) if rows else None
+
+
+def _subscription_qr_file(url):
+    value = str(url or "").strip()
+    if not value.startswith(("https://", "http://")):
+        raise ValueError("لینک اشتراک معتبر نیست.")
+    image = qrcode.make(value, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    output = io.BytesIO()
+    image.save(output, format="PNG")
+    output.seek(0)
+    output.name = "hermes-subscription-qr.png"
+    return output
 
 async def _live_subscription_details(sub):
     username = str(sub.get('username') or '').strip()
@@ -259,7 +283,7 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
             subscription_url = extract_subscription_url(api_user)
         if not subscription_url:
             raise AliHappError("لینک اشتراک از علی‌هاپ دریافت نشد.")
-        save_subscription(
+        subscription_id = save_subscription(
             user_id=user_id, order_id=order_id, service_name=order["service_name"],
             username=username, subscription_url=subscription_url, config_text=None
         )
@@ -271,7 +295,8 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
             f"🧾 سفارش: #{order_id}\n📦 سرویس: {html.escape(str(order['service_name']))}\n"
             f"💾 حجم: {volume_gb}GB\n👤 نام کاربری: <code>{html.escape(username)}</code>\n\n"
             f"🔗 لینک اشتراک:\n{html.escape(str(subscription_url))}",
-                parse_mode=enums.ParseMode.HTML
+                parse_mode=enums.ParseMode.HTML,
+                reply_markup=_subscription_delivery_keyboard(subscription_id, subscription_url)
             )
         except Exception as notify_error:
             print(f"Wallet order notification failed #{order_id}: {notify_error}")
@@ -983,11 +1008,11 @@ def register(app, config):
             else:
                 text_out = live_text
             url = live_url or sub.get('subscription_url')
-            buttons = []
-            if url:
-                buttons.append([InlineKeyboardButton('🔗 باز کردن لینک اشتراک', url=url)])
-            buttons.append([InlineKeyboardButton('🗑 حذف از فهرست ربات', callback_data=f"user_delete_sub_{sub['id']}")])
-            await message.reply_text(text_out, reply_markup=InlineKeyboardMarkup(buttons), parse_mode=enums.ParseMode.HTML)
+            await message.reply_text(
+                text_out,
+                reply_markup=_subscription_delivery_keyboard(sub["id"], url, include_delete=True),
+                parse_mode=enums.ParseMode.HTML
+            )
 
 
         # تمدید: دریافت نام کاربری قبلی
@@ -1890,12 +1915,39 @@ def register(app, config):
                 f"⚠️ دریافت وضعیت از علی‌هاپ ناموفق بود: {html.escape(live_error)}"
             )
         url = live_url or sub.get('subscription_url')
-        buttons = []
-        if url:
-            buttons.append([InlineKeyboardButton('🔗 باز کردن لینک اشتراک', url=url)])
-        buttons.append([InlineKeyboardButton('🗑 حذف از فهرست ربات', callback_data=f"user_delete_sub_{sub_id}")])
-        await query.message.reply_text(text, reply_markup=InlineKeyboardMarkup(buttons), parse_mode=enums.ParseMode.HTML)
+        await query.message.reply_text(
+            text,
+            reply_markup=_subscription_delivery_keyboard(sub_id, url, include_delete=True),
+            parse_mode=enums.ParseMode.HTML
+        )
         await query.answer()
+
+    @app.on_callback_query(filters.regex(r"^sub_qr_\d+$"))
+    async def subscription_qr(client, query):
+        sub_id = int(query.data.rsplit("_", 1)[1])
+        sub = get_subscription(sub_id)
+        if not sub or int(sub["user_id"]) != query.from_user.id:
+            await query.answer("این اشتراک متعلق به شما نیست.", show_alert=True)
+            return
+
+        await query.answer("در حال آماده‌سازی QR Code...")
+        _, live_url, _ = await _live_subscription_details(sub)
+        url = live_url or sub.get("subscription_url")
+        if not url:
+            await query.message.reply_text(
+                "دریافت لینک این اشتراک ممکن نشد. لطفاً کمی بعد دوباره تلاش کنید."
+            )
+            return
+        try:
+            qr_file = _subscription_qr_file(url)
+            await query.message.reply_photo(
+                photo=qr_file,
+                caption=f"📱 QR Code اشتراک {html.escape(str(sub.get('username') or ''))}\nبرای افزودن اشتراک، این تصویر را در برنامه VPN اسکن کنید.",
+                parse_mode=enums.ParseMode.HTML
+            )
+        except Exception as exc:
+            print(f"Subscription QR generation failed for #{sub_id}: {exc}")
+            await query.message.reply_text("ساخت QR Code ناموفق بود. لطفاً دوباره تلاش کنید.")
 
     @app.on_callback_query(
         filters.regex(r"^user_delete_sub_\d+$")
