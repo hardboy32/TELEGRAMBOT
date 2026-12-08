@@ -30,6 +30,20 @@ def _users_from_response(payload):
     return []
 
 
+def _nodes_from_response(payload):
+    if isinstance(payload, list):
+        return [item for item in payload if isinstance(item, dict)]
+    if isinstance(payload, dict):
+        for key in ("nodes", "items", "results"):
+            value = payload.get(key)
+            if isinstance(value, list):
+                return [item for item in value if isinstance(item, dict)]
+        data = payload.get("data")
+        if isinstance(data, (dict, list)):
+            return _nodes_from_response(data)
+    return []
+
+
 def _gb(value):
     try:
         number = int(value or 0)
@@ -79,6 +93,7 @@ def _home_keyboard():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("🔎 جستجوی اشتراک", callback_data="ali_admin_search")],
         [InlineKeyboardButton("📊 آمار علی‌هاپ", callback_data="ali_admin_stats")],
+        [InlineKeyboardButton("🖥 وضعیت سرورها", callback_data="ali_admin_nodes")],
         [InlineKeyboardButton("🧩 بررسی گروه alihapp", callback_data="ali_admin_group")],
         [InlineKeyboardButton("⬅️ پنل مدیریت", callback_data="admin_home")],
     ])
@@ -188,6 +203,64 @@ def register(app, config):
             await query.message.edit_text(text, reply_markup=_home_keyboard())
         except Exception as exc:
             await query.message.edit_text(f"❌ دریافت آمار ناموفق بود:\n{html.escape(str(exc)[:700])}", reply_markup=_home_keyboard())
+
+    @app.on_callback_query(filters.regex(r"^ali_admin_nodes$"))
+    async def ali_admin_nodes(client, query):
+        if not admin(query.from_user.id, config):
+            return
+        await query.answer("در حال بررسی سرورها...")
+        try:
+            api = AliHappClient()
+            payload = await api.nodes()
+            nodes = _nodes_from_response(payload)
+            if not nodes:
+                await query.message.edit_text(
+                    "🖥 وضعیت سرورها\\n\\n"
+                    "API فعلی فهرست سرورها را برنگرداند یا دسترسی این مسیر فعال نیست. "
+                    "هیچ تغییری روی سرورها انجام نشد.\\n\\n"
+                    f"پاسخ دریافتی: <code>{html.escape(str(payload)[:1200])}</code>",
+                    reply_markup=_home_keyboard(),
+                    parse_mode="html",
+                )
+                return
+            lines = ["🖥 وضعیت سرورهای ثبت‌شده در علی‌هاپ\\n"]
+            for node in nodes[:15]:
+                node_id = node.get("id")
+                details = node
+                if node_id is not None:
+                    try:
+                        details = await api.get_node(node_id)
+                        if isinstance(details, dict) and isinstance(details.get("data"), dict):
+                            details = details["data"]
+                        if not isinstance(details, dict):
+                            details = node
+                    except Exception:
+                        details = node
+                name = details.get("name") or node.get("name") or f"Node {node_id or '?'}"
+                status = details.get("status") or node.get("status") or "نامشخص"
+                lines.append(f"\\n🌐 <b>{html.escape(str(name))}</b>")
+                lines.append(f"وضعیت: {html.escape(str(status))}")
+                for label, keys in (
+                    ("CPU", ("cpu", "cpu_percent", "cpu_usage")),
+                    ("RAM", ("memory", "ram", "memory_percent", "ram_usage")),
+                    ("آپ‌لینک", ("uplink",)),
+                    ("دان‌لینک", ("downlink",)),
+                ):
+                    value = next((details.get(key) for key in keys if details.get(key) is not None), None)
+                    if value is not None:
+                        lines.append(f"{label}: {html.escape(str(value))}")
+            await query.message.edit_text(
+                "\\n".join(lines),
+                reply_markup=_home_keyboard(),
+                parse_mode="html",
+            )
+        except Exception as exc:
+            await query.message.edit_text(
+                "❌ دریافت وضعیت سرورها از API ممکن نشد.\\n\\n"
+                f"{html.escape(str(exc)[:700])}",
+                reply_markup=_home_keyboard(),
+                parse_mode="html",
+            )
 
     @app.on_callback_query(filters.regex(r"^ali_admin_group$"))
     async def ali_admin_group(client, query):
