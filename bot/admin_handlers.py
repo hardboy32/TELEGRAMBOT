@@ -69,7 +69,8 @@ from bot.database import (
     get_user_invoices,
     mark_invoice_paid,
     record_invoice_partial_payment,
-    set_setting
+    set_setting,
+    get_setting
 )
 
 
@@ -102,8 +103,9 @@ def admin_reply_menu():
             ],
             [
                 KeyboardButton("💳 تنظیمات پرداخت"),
-                KeyboardButton("📚 مدیریت آموزش")
+                KeyboardButton("💰 قیمت هر گیگ")
             ],
+            [KeyboardButton("📚 مدیریت آموزش")],
             [
                 KeyboardButton("🏠 منوی کاربر")
             ]
@@ -826,6 +828,12 @@ def register(app, config):
 
             raise StopPropagation
 
+        if text == "💰 قیمت هر گیگ":
+            current = int(get_setting("price_per_gb", "7000") or 7000)
+            admin_states[user_id] = {"step": "price_per_gb"}
+            await message.reply_text(f"💰 قیمت فعلی هر گیگ: {format_price(current)} تومان\n\nقیمت جدید هر گیگ را به تومان وارد کنید:")
+            raise StopPropagation
+
         if text == "💳 تنظیمات پرداخت":
 
             admin_states[user_id] = {
@@ -1483,6 +1491,19 @@ def register(app, config):
         # کارت پرداخت
         # =====================================================
 
+        if step == "price_per_gb":
+            try:
+                price = int(text.replace(",", "").replace("٬", "").strip())
+                if price <= 0:
+                    raise ValueError
+            except ValueError:
+                await message.reply_text("❌ قیمت باید عدد صحیح و بیشتر از صفر باشد. دوباره وارد کنید:")
+                raise StopPropagation
+            set_setting("price_per_gb", price)
+            admin_states.pop(user_id, None)
+            await message.reply_text(f"✅ قیمت هر گیگ روی {format_price(price)} تومان تنظیم شد.", reply_markup=admin_reply_menu())
+            raise StopPropagation
+
         if step == "payment_card":
 
             config["payment_card"] = text
@@ -2108,9 +2129,7 @@ def register(app, config):
         if alihapp.configured:
             try:
                 service = get_service(order.get("service_id")) if order.get("service_id") else None
-                if not service:
-                    raise AliHappError("اطلاعات سرویس این سفارش پیدا نشد.")
-                volume_gb = int(service.get("volume_gb") or 0)
+                volume_gb = int(order.get("volume_gb") or (service or {}).get("volume_gb") or 0)
                 username = str(order.get("username") or "").strip()
                 if volume_gb <= 0 or not username:
                     raise AliHappError("حجم سرویس یا نام کاربری سفارش معتبر نیست.")
