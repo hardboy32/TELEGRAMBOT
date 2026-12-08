@@ -43,6 +43,16 @@ class PaymentSafetyTests(unittest.TestCase):
             discount_percent=0, final_price=1000
         )
 
+    def test_database_commit_schedules_remote_backup(self):
+        from unittest.mock import patch
+
+        with patch("bot.remote_storage.schedule_sync") as schedule:
+            conn = database.get_connection()
+            conn.execute("INSERT INTO settings (key, value) VALUES ('backup_test', '1')")
+            conn.commit()
+            conn.close()
+        schedule.assert_called_once()
+
     def test_order_volume_is_persisted_for_remote_provisioning(self):
         order_id = database.create_order(
             user_id=100, service_id=None, service_name="Custom 50GB",
