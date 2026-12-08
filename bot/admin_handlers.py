@@ -10,6 +10,7 @@ from pyrogram.types import (
 )
 
 from bot.helpers import admin, format_price, save_config
+from bot.alihapp import AliHappClient, AliHappError
 from bot.keyboards import main_menu
 from bot.remote_storage import store_media_message
 
@@ -2099,6 +2100,94 @@ def register(app, config):
             )
             return
 
+        # When AliHapp is configured, provision the VPN user directly.
+        # If it is not configured, preserve the existing manual-config workflow.
+        alihapp = AliHappClient()
+        if alihapp.configured:
+            try:
+                service = get_service(order.get("service_id")) if order.get("service_id") else None
+                if not service:
+                    raise AliHappError("اطلاعات سرویس این سفارش پیدا نشد.")
+                volume_gb = int(service.get("volume_gb") or 0)
+                username = str(order.get("username") or "").strip()
+                if volume_gb <= 0 or not username:
+                    raise AliHappError("حجم سرویس یا نام کاربری سفارش معتبر نیست.")
+
+                group_id, group_name = await alihapp.resolve_group(order.get("service_name"))
+                try:
+                    api_user = await alihapp.create_user(
+                        username=username,
+                        volume_gb=volume_gb,
+                        group_id=group_id,
+                        note=f"Hermes order #{order_id}",
+                    )
+                except AliHappError as create_error:
+                    # If the API reports an existing username, do not create a
+                    # second account; fetch the existing one for safe recovery.
+                    if "409" not in str(create_error) and "already" not in str(create_error).casefold():
+                        raise
+                    api_user = await alihapp.get_user(username)
+
+                user_data = api_user.get("user", api_user) if isinstance(api_user, dict) else {}
+                subscription_url = (
+                    user_data.get("subscription_url")
+                    or user_data.get("subscription_link")
+                    or user_data.get("subscription")
+                    or ""
+                )
+                if not subscription_url:
+                    raise AliHappError(
+                        "کاربر در علی‌هاپ ساخته شد، اما لینک اشتراک در پاسخ API نبود. "
+                        "برای جلوگیری از ساخت تکراری، این سفارش را دوباره ثبت نکنید؛ اطلاعات کاربر را در پنل بررسی کنید."
+                    )
+
+                save_subscription(
+                    user_id=order["user_id"],
+                    order_id=order["id"],
+                    service_name=order["service_name"],
+                    username=username,
+                    subscription_url=subscription_url,
+                    config_text=None,
+                )
+                try:
+                    await client.send_message(
+                        order["user_id"],
+                        "🎉 سرویس شما با موفقیت فعال شد!\n\n"
+                        f"🧾 سفارش: #{order_id}\n"
+                        f"📦 سرویس: {html.escape(str(order['service_name']))}\n"
+                        f"💾 حجم: {volume_gb}GB\n"
+                        f"👤 نام کاربری: <code>{html.escape(username)}</code>\n\n"
+                        f"🔗 لینک اشتراک:\n{html.escape(str(subscription_url))}",
+                        parse_mode=enums.ParseMode.HTML,
+                    )
+                except Exception as send_error:
+                    print(f"AliHapp customer notification error for order #{order_id}: {send_error}")
+
+                await query.message.reply_text(
+                    f"✅ سرویس سفارش #{order_id} در علی‌هاپ ساخته و ثبت شد.\n"
+                    f"🌍 گروه: {html.escape(group_name)}\n"
+                    f"💾 حجم: {volume_gb}GB",
+                    parse_mode=enums.ParseMode.HTML,
+                )
+                await query.answer("سرویس در علی‌هاپ ساخته شد.")
+                return
+            except AliHappError as exc:
+                await query.message.reply_text(
+                    f"❌ ساخت خودکار سرویس انجام نشد:\n{html.escape(str(exc))}\n\n"
+                    "هیچ اشتراکی در Hermes ثبت نشد. پس از بررسی پنل علی‌هاپ دوباره تلاش کنید.",
+                    parse_mode=enums.ParseMode.HTML,
+                )
+                await query.answer("خطا در اتصال علی‌هاپ", show_alert=True)
+                return
+            except Exception as exc:
+                print(f"AliHapp provisioning error for order #{order_id}: {exc}")
+                await query.message.reply_text(
+                    "❌ هنگام ساخت سرویس در علی‌هاپ خطای غیرمنتظره رخ داد. "
+                    "قبل از تلاش دوباره، وجود نام کاربری را در پنل بررسی کنید."
+                )
+                await query.answer("خطای ساخت سرویس", show_alert=True)
+                return
+
         admin_states[
             query.from_user.id
         ] = {
@@ -2108,7 +2197,7 @@ def register(app, config):
 
         await query.message.reply_text(
             f"⚙️ ثبت کانفیگ سفارش #{order_id}\n\n"
-            "لینک اشتراک یا کانفیگ را همینجا ارسال کنید:"
+            "کلید API علی‌هاپ تنظیم نشده؛ لینک اشتراک یا کانفیگ را دستی ارسال کنید:"
         )
 
         await query.answer()
