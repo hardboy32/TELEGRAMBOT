@@ -38,6 +38,13 @@ def _gb(value):
     return "نامحدود" if number <= 0 else f"{number / _GB:.2f} GB"
 
 
+def _traffic(value):
+    try:
+        return f"{max(0, int(value or 0)) / _GB:.2f} GB"
+    except (TypeError, ValueError):
+        return "نامشخص"
+
+
 def _date(value):
     if value in (None, "", 0, "0"):
         return "بدون تاریخ"
