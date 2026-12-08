@@ -43,13 +43,13 @@ async def get_subscription_info(username):
 
     api = AliHappClient()
     if not api.configured:
-        return {"success": False, "message": "کلید API علی‌هاپ تنظیم نشده است."}
+        return {"success": False, "message": "اتصال سرویس تنظیم نشده است."}
 
     try:
         payload = await api.get_user(username)
         user = extract_user_data(payload)
         if not isinstance(user, dict) or not user:
-            return {"success": False, "message": "اطلاعات کاربر از علی‌هاپ دریافت نشد."}
+            return {"success": False, "message": "اطلاعات اشتراک دریافت نشد."}
 
         limit = int(user.get("data_limit") or 0)
         used = int(user.get("used_traffic") or 0)
@@ -69,7 +69,7 @@ async def get_subscription_info(username):
         return {"success": False, "message": str(exc)}
     except Exception as exc:
         print(f"AliHapp subscription lookup failed for {username}: {exc}")
-        return {"success": False, "message": "خطا در دریافت اطلاعات از علی‌هاپ."}
+        return {"success": False, "message": "خطا در دریافت اطلاعات اشتراک."}
 
 
 async def _send_once(client, user_id, subscription_id, alert_key, message):
@@ -184,7 +184,7 @@ async def check_nodes_once(client, config):
                 "🚨 هشدار وضعیت سرور VPN\\n\\n"
                 f"🌐 سرور: {name}\\n"
                 f"📡 وضعیت گزارش‌شده: {status}\\n"
-                "لطفاً پنل علی‌هاپ و اتصال نود را بررسی کنید."
+                "لطفاً وضعیت اتصال سرور را بررسی کنید."
             )
         else:
             message = (
