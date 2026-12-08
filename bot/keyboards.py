@@ -320,26 +320,6 @@ def subscriptions_reply_keyboard(
     )
 
 
-def order_admin_keyboard(
-    order_id
-):
-
-    return InlineKeyboardMarkup(
-        [
-            [
-                InlineKeyboardButton(
-                    "✅ تأیید",
-                    callback_data=f"approve_{order_id}"
-                ),
-                InlineKeyboardButton(
-                    "❌ رد",
-                    callback_data=f"reject_{order_id}"
-                )
-            ]
-        ]
-    )
-
-
 def services_keyboard(services):
     return services_reply_keyboard(
         services
