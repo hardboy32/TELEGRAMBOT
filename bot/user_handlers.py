@@ -357,7 +357,7 @@ def register(app, config):
                 await message.reply_text("⛔ گزینه خرید سرویس فعلاً غیرفعال است.", reply_markup=_menu(config, user_id))
                 return
 
-            services = get_services(True)
+            services = [s for s in get_services(True) if int(s.get("volume_gb") or 0) >= 10]
 
             services_map = {}
 
@@ -826,15 +826,7 @@ def register(app, config):
                 )
                 return
 
-            services = get_services(True)
-
-            if not services:
-                await message.reply_text(
-                    no_services(),
-                    reply_markup=_menu(config, user_id)
-                )
-                user_states.pop(user_id, None)
-                return
+            services = [s for s in get_services(True) if int(s.get("volume_gb") or 0) >= 10]
 
             services_map = {}
             for s in services:
