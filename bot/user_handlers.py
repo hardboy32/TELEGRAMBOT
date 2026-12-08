@@ -295,13 +295,7 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
                     f"👤 کاربر: <code>{user_id}</code>\n"
                     f"🔑 نام کاربری: <code>{html.escape(str(order.get('username') or ''))}</code>\n"
                     "قبل از تلاش مجدد، وجود کاربر/افزایش حجم را در پنل علی‌هاپ بررسی کنید.",
-                    parse_mode=enums.ParseMode.HTML,
-                    reply_markup=InlineKeyboardMarkup([[
-                        InlineKeyboardButton(
-                            "⚙️ بررسی سفارش در ربات",
-                            callback_data=f"admin_config_{order_id}"
-                        )
-                    ]])
+                    parse_mode=enums.ParseMode.HTML
                 )
             except Exception as notify_error:
                 print(f"Wallet provisioning admin alert failed: {notify_error}")
