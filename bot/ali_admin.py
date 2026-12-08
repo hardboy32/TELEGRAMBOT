@@ -133,8 +133,8 @@ async def _show_user(client, query, username, *, answer=True):
         f"🔑 نام کاربری: <code>{html.escape(str(user.get('username') or username))}</code>\n"
         f"🔵 وضعیت: {_status(user.get('status'))}\n"
         f"📦 سقف حجم: {_gb(limit)}\n"
-        f"📤 مصرف: {_gb(used)}\n"
-        f"📥 باقی‌مانده: {'نامحدود' if remaining is None else _gb(remaining)}\n"
+        f"📤 مصرف: {_traffic(used)}\n"
+        f"📥 باقی‌مانده: {'نامحدود' if remaining is None else _traffic(remaining)}\n"
         f"📅 انقضا: {_date(user.get('expire'))}\n"
         f"🟢 آخرین اتصال: {_date(user.get('online_at'))}"
     )
@@ -396,8 +396,8 @@ def register(app, config):
                     f"🔑 نام کاربری: <code>{html.escape(str(user.get('username') or username))}</code>\n"
                     f"🔵 وضعیت: {_status(user.get('status'))}\n"
                     f"📦 سقف حجم: {_gb(limit)}\n"
-                    f"📤 مصرف: {_gb(used)}\n"
-                    f"📥 باقی‌مانده: {'نامحدود' if remaining is None else _gb(remaining)}\n"
+                    f"📤 مصرف: {_traffic(used)}\n"
+                    f"📥 باقی‌مانده: {'نامحدود' if remaining is None else _traffic(remaining)}\n"
                     f"📅 انقضا: {_date(user.get('expire'))}"
                 )
                 await message.reply_text(summary, reply_markup=_user_keyboard(username, user.get("status")), parse_mode="html")
