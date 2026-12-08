@@ -143,6 +143,12 @@ def admin_panel_keyboard():
             ],
             [
                 InlineKeyboardButton(
+                    "🛰️ مدیریت علی‌هاپ",
+                    callback_data="ali_admin_home"
+                )
+            ],
+            [
+                InlineKeyboardButton(
                     "👥 کاربران",
                     callback_data="admin_users"
                 )
