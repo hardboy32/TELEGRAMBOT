@@ -468,12 +468,6 @@ def user_detail_keyboard(user_id):
             ],
             [
                 InlineKeyboardButton(
-                    "➕ افزودن اشتراک دستی",
-                    callback_data=f"admin_uaddsub_{user_id}"
-                )
-            ],
-            [
-                InlineKeyboardButton(
                     "🧾 ساخت فاکتور پرداختی",
                     callback_data=f"admin_invoice_{user_id}"
                 )
@@ -3373,17 +3367,9 @@ def register(app, config):
         if sub.get("subscription_url"):
             text += f"\n🔗 لینک:\n{sub['subscription_url']}"
 
+        # AliHapp is authoritative for live account state. Do not expose
+        # local-only status or username/config edits that could desynchronize it.
         rows = [
-            [
-                InlineKeyboardButton(
-                    "🟢 active",
-                    callback_data=f"admin_sst_active_{sub_id}"
-                ),
-                InlineKeyboardButton(
-                    "🔴 inactive",
-                    callback_data=f"admin_sst_inactive_{sub_id}"
-                )
-            ],
             [
                 InlineKeyboardButton("♻️ ریست مصرف حجم", callback_data=f"admin_api_reset_{sub_id}")
             ],
@@ -3393,24 +3379,6 @@ def register(app, config):
             ],
             [
                 InlineKeyboardButton("🗑 حذف اکانت از علی‌هاپ", callback_data=f"admin_api_delete_{sub_id}")
-            ],
-            [
-                InlineKeyboardButton(
-                    "✏️ ویرایش کانفیگ",
-                    callback_data=f"admin_seditcfg_{sub_id}"
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    "✏️ ویرایش نام کاربری",
-                    callback_data=f"admin_sedituser_{sub_id}"
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    "✏️ ویرایش نام سرویس",
-                    callback_data=f"admin_seditname_{sub_id}"
-                )
             ],
             [
                 InlineKeyboardButton(
