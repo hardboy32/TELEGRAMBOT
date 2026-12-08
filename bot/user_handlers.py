@@ -75,6 +75,12 @@ from bot.qr import subscription_qr_file
 def _api_user_data(payload):
     return extract_user_data(payload)
 
+def _is_definite_api_rejection(exc):
+    # Only explicit client-side rejection responses are safe to refund
+    # automatically. Timeouts and server errors may have completed remotely.
+    message = str(exc)
+    return any(f"({status})" in message for status in (400, 401, 403, 404, 422))
+
 def _format_traffic(value):
     try: amount = max(0, int(value or 0))
     except (TypeError, ValueError): return 'نامشخص'
@@ -290,26 +296,38 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
         except Exception as notify_error:
             print(f"Wallet order notification failed #{order_id}: {notify_error}")
     except Exception as exc:
-        # A timeout/error can happen after AliHapp has already created the
-        # account or added traffic. Never auto-refund an ambiguous API result:
-        # that could leave an active service with the money returned.
         print(f"Wallet order provisioning needs review #{order_id}: {exc}")
-        await client.send_message(
-            user_id,
-            "⚠️ پرداخت کیف پول ثبت شده، اما دریافت نتیجه نهایی از علی‌هاپ ناموفق بود.\n"
-            f"🧾 سفارش: #{order_id}\n"
-            "برای جلوگیری از شارژ یا ساخت تکراری، لطفاً دوباره سفارش ندهید؛ "
-            "مدیریت وضعیت سرویس را بررسی می‌کند."
-        )
+        # A definitive API rejection means provisioning was refused before
+        # mutation. If no local subscription exists, reverse the wallet debit.
+        refunded = False
+        if _is_definite_api_rejection(exc) and not get_subscription_by_order(order_id):
+            refunded = refund_wallet_order(
+                order_id, "بازگشت خودکار وجه به‌دلیل رد شدن درخواست فعال‌سازی"
+            )
+        if refunded:
+            await client.send_message(
+                user_id,
+                "❌ فعال‌سازی سفارش انجام نشد. مبلغ پرداختی به کیف پول شما برگشت داده شد.\n"
+                f"🧾 سفارش: #{order_id}\n"
+                f"💰 موجودی فعلی کیف پول: {format_price(get_wallet_balance(user_id))} تومان"
+            )
+        else:
+            await client.send_message(
+                user_id,
+                "⚠️ نتیجه نهایی فعال‌سازی سفارش هنوز مشخص نیست. برای جلوگیری از ساخت یا شارژ تکراری، "
+                "لطفاً سفارش دیگری ثبت نکنید؛ پشتیبانی وضعیت پرداخت و سرویس را بررسی می‌کند.\n"
+                f"🧾 سفارش: #{order_id}"
+            )
         for admin_id in config.get("admin_ids", []):
             try:
                 await client.send_message(
                     int(admin_id),
-                    "⚠️ بررسی دستی سفارش کیف پول لازم است.\n"
-                    f"🧾 سفارش: #{order_id}\n"
-                    f"👤 کاربر: <code>{user_id}</code>\n"
-                    f"🔑 نام کاربری: <code>{html.escape(str(order.get('username') or ''))}</code>\n"
-                    "قبل از تلاش مجدد، وجود کاربر/افزایش حجم را در پنل علی‌هاپ بررسی کنید.",
+                    ("✅ مبلغ سفارش کیف پول به کیف پول مشتری برگشت داده شد.\n" if refunded
+                     else "⚠️ بررسی دستی سفارش کیف پول لازم است؛ نتیجه API قطعی نیست.\n")
+                    + f"🧾 سفارش: #{order_id}\n"
+                    + f"👤 کاربر: <code>{user_id}</code>\n"
+                    + f"🔑 نام کاربری: <code>{html.escape(str(order.get('username') or ''))}</code>\n"
+                    + f"جزئیات داخلی: <code>{html.escape(str(exc)[:900])}</code>",
                     parse_mode=enums.ParseMode.HTML
                 )
             except Exception as notify_error:
