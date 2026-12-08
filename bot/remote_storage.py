@@ -1353,11 +1353,14 @@ def _backup_message_timestamp(message):
         return None
 
 
-async def restore_from_remote():
-    """Restore only when local data is missing, invalid, or older than the
-    pinned remote snapshot. A valid local DB is not downloaded/replaced on
-    every restart.
+async def restore_from_remote(force_config=False):
+    """Restore missing/stale state, or force config restore on a fresh host.
+
+    A checked-out repository config.json is not evidence that runtime settings
+    are current: on ephemeral hosts its file mtime can be newer than the pinned
+    Telegram snapshot even though it only contains committed defaults.
     """
+
     if not _storage_started:
         return False
 
@@ -1412,8 +1415,8 @@ async def restore_from_remote():
         if config_message:
             remote_config_time = _backup_message_timestamp(config_message)
             local_config_time = _mtime(CONFIG_PATH)
-            should_restore_config = not os.path.isfile(CONFIG_PATH)
-            if (not should_restore_config
+            should_restore_config = bool(force_config) or not os.path.isfile(CONFIG_PATH)
+            if (not force_config and not should_restore_config
                     and remote_config_time is not None
                     and local_config_time is not None):
                 should_restore_config = remote_config_time > local_config_time + 30
