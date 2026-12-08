@@ -90,6 +90,11 @@ class AliHappClient:
             payload["data_limit"] = int(volume_gb) * 1024 ** 3
         if expire is not None:
             payload["expire"] = int(expire)
+        if status is not None:
+            allowed = {"active", "disabled", "on_hold"}
+            if str(status) not in allowed:
+                raise AliHappError("وضعیت انتخاب‌شده برای اکانت معتبر نیست.")
+            payload["status"] = str(status)
         if not payload:
             raise AliHappError("هیچ تغییری برای تمدید سرویس مشخص نشده است.")
         return await self.request(
