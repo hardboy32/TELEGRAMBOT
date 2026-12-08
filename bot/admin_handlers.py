@@ -3216,6 +3216,32 @@ def register(app, config):
             f"📅 ایجاد: {sub.get('created_at') or '—'}\n\n"
             f"⚙️ کانفیگ:\n<code>{cfg}</code>\n"
         )
+        api = AliHappClient()
+        if api.configured and sub.get("username"):
+            try:
+                raw = await api.get_user(sub["username"])
+                api_user = raw.get("user", raw) if isinstance(raw, dict) else {}
+                limit = int(api_user.get("data_limit") or 0)
+                used = int(api_user.get("used_traffic") or 0)
+                def _bytes_label(value):
+                    value = float(max(0, int(value or 0)))
+                    for unit in ("B", "KB", "MB", "GB", "TB"):
+                        if value < 1024 or unit == "TB":
+                            return f"{value:.2f} {unit}"
+                        value /= 1024
+                    return f"{value:.2f} TB"
+                text += (
+                    "\n🌐 وضعیت علی‌هاپ: " + str(api_user.get("status") or "نامشخص")
+                    + "\n💾 حجم کل: " + ("نامحدود" if limit <= 0 else _bytes_label(limit))
+                    + "\n📤 مصرف‌شده: " + _bytes_label(used)
+                    + "\n📥 باقی‌مانده: " + ("نامحدود" if limit <= 0 else _bytes_label(max(0, limit-used)))
+                    + "\n📅 انقضا: " + str(api_user.get("expire") or "نامحدود")
+                )
+                api_url = api_user.get("subscription_url") or api_user.get("subscription_link") or api_user.get("subscription")
+                if api_url:
+                    text += f"\n🔗 لینک علی‌هاپ:\n{html.escape(str(api_url))}"
+            except Exception as api_error:
+                text += f"\n⚠️ دریافت اطلاعات علی‌هاپ ناموفق بود: {html.escape(str(api_error))}"
         if sub.get("subscription_url"):
             text += f"\n🔗 لینک:\n{sub['subscription_url']}"
 
