@@ -96,6 +96,7 @@ def _home_keyboard():
         [InlineKeyboardButton("👥 جستجوی مشتریان Hermes", callback_data="ali_admin_local_search")],
         [InlineKeyboardButton("📊 آمار علی‌هاپ", callback_data="ali_admin_stats")],
         [InlineKeyboardButton("🖥 وضعیت سرورها", callback_data="ali_admin_nodes")],
+        [InlineKeyboardButton("👥 افزایش حجم گروهی", callback_data="ali_admin_bulk_start")],
         [InlineKeyboardButton("🧩 بررسی گروه alihapp", callback_data="ali_admin_group")],
         [InlineKeyboardButton("⬅️ پنل مدیریت", callback_data="admin_home")],
     ])
@@ -190,6 +191,55 @@ def register(app, config):
             await _show_user(client, query, _safe_username(sub.get("username")))
         except Exception as exc:
             await query.answer(f"دریافت اطلاعات ناموفق بود: {str(exc)[:160]}", show_alert=True)
+
+    @app.on_callback_query(filters.regex(r"^ali_admin_bulk_start$"))
+    async def ali_admin_bulk_start(client, query):
+        if not admin(query.from_user.id, config):
+            return
+        states[query.from_user.id] = {"step": "bulk_users"}
+        await query.message.edit_text(
+            "نام کاربری اکانت‌های موردنظر را بفرستید؛ هر نام در یک خط یا با کاما جدا شود.\\n"
+            "فقط اکانت‌هایی که همین‌جا مشخص می‌کنید تغییر می‌کنند.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("لغو", callback_data="ali_admin_home")]]),
+        )
+        await query.answer()
+
+    @app.on_callback_query(filters.regex(r"^ali_admin_bulk_confirm$"))
+    async def ali_admin_bulk_confirm(client, query):
+        if not admin(query.from_user.id, config):
+            return
+        state = states.get(query.from_user.id) or {}
+        usernames = state.get("usernames") or []
+        amount = int(state.get("amount_gb") or 0)
+        if not usernames or amount <= 0:
+            await query.answer("اطلاعات عملیات گروهی ناقص است؛ دوباره شروع کنید.", show_alert=True)
+            return
+        await query.answer("عملیات گروهی شروع شد؛ لطفاً منتظر بمانید.")
+        api = AliHappClient()
+        succeeded = []
+        failed = []
+        for username in usernames:
+            try:
+                current = extract_user_data(await api.get_user(username))
+                limit = int(current.get("data_limit") or 0)
+                if limit <= 0:
+                    raise AliHappError("سقف فعلی نامحدود یا نامشخص است.")
+                await api.update_user(username, data_limit_bytes=limit + amount * _GB)
+                succeeded.append(username)
+            except Exception as exc:
+                failed.append(f"{username}: {str(exc)[:100]}")
+        states.pop(query.from_user.id, None)
+        report = [
+            "📋 نتیجه افزایش حجم گروهی",
+            f"➕ مقدار افزایش برای هر اکانت: {amount}GB",
+            f"✅ موفق: {len(succeeded)}",
+            f"❌ ناموفق: {len(failed)}",
+        ]
+        if succeeded:
+            report.append("\\nاکانت‌های موفق:\\n" + "\\n".join(succeeded[:30]))
+        if failed:
+            report.append("\\nموارد ناموفق:\\n" + "\\n".join(failed[:15]))
+        await query.message.edit_text("\\n".join(report), reply_markup=_home_keyboard())
 
     @app.on_callback_query(filters.regex(r"^ali_admin_search$"))
     async def ali_admin_search(client, query):
@@ -362,6 +412,55 @@ def register(app, config):
             await message.reply_text("عملیات لغو شد.", reply_markup=_home_keyboard())
             raise StopPropagation
         step = state.get("step")
+        if step == "bulk_users":
+            raw_names = text.replace(",", "\\n").splitlines()
+            usernames = []
+            invalid = []
+            for raw_name in raw_names:
+                raw_name = raw_name.strip()
+                if not raw_name:
+                    continue
+                try:
+                    candidate = _safe_username(raw_name)
+                    if candidate not in usernames:
+                        usernames.append(candidate)
+                except ValueError:
+                    invalid.append(raw_name)
+            if not usernames or len(usernames) > 30:
+                await message.reply_text("حداقل یک نام کاربری معتبر و حداکثر ۳۰ اکانت بفرستید. دوباره تلاش کنید یا /cancel را بزنید.")
+                raise StopPropagation
+            states[user_id] = {"step": "bulk_amount", "usernames": usernames}
+            warning = f"\\nموارد نامعتبر نادیده گرفته شدند: {len(invalid)}" if invalid else ""
+            await message.reply_text(
+                f"تعداد اکانت‌های انتخاب‌شده: {len(usernames)}{warning}\\nحالا چند گیگابایت به سقف هر اکانت اضافه شود؟",
+            )
+            raise StopPropagation
+
+        if step == "bulk_amount":
+            try:
+                amount = int(text)
+                if amount <= 0 or amount > 10000:
+                    raise ValueError
+            except ValueError:
+                await message.reply_text("مقدار باید عدد صحیح بین ۱ تا ۱۰۰۰۰ گیگابایت باشد.")
+                raise StopPropagation
+            usernames = state.get("usernames") or []
+            state["amount_gb"] = amount
+            state["step"] = "bulk_confirm"
+            states[user_id] = state
+            await message.reply_text(
+                "⚠️ تأیید عملیات گروهی\\n\\n"
+                f"تعداد اکانت‌ها: {len(usernames)}\\n"
+                f"افزایش حجم برای هر اکانت: {amount}GB\\n"
+                f"مجموع افزایش در صورت موفقیت همه: {amount * len(usernames)}GB\\n\\n"
+                "برای اجرا، تأیید کنید.",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("✅ تأیید افزایش حجم", callback_data="ali_admin_bulk_confirm")],
+                    [InlineKeyboardButton("❌ لغو", callback_data="ali_admin_home")],
+                ]),
+            )
+            raise StopPropagation
+
         if step == "local_search":
             matches = search_subscriptions(text, limit=20)
             states.pop(user_id, None)
