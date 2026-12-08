@@ -1,0 +1,316 @@
+import html
+from datetime import datetime, timedelta, timezone
+
+from pyrogram import filters, StopPropagation
+from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+
+from bot.alihapp import AliHappClient, AliHappError, extract_user_data
+from bot.helpers import admin
+from bot.state_store import PersistentStateMap
+
+
+states = PersistentStateMap("ali_admin", ttl_seconds=30 * 60)
+_GB = 1024 ** 3
+
+
+def _users_from_response(payload):
+    if isinstance(payload, list):
+        return [item for item in payload if isinstance(item, dict)]
+    if not isinstance(payload, dict):
+        return []
+    for key in ("users", "items", "results"):
+        value = payload.get(key)
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, dict)]
+    data = payload.get("data")
+    if isinstance(data, dict):
+        return _users_from_response(data)
+    if isinstance(data, list):
+        return [item for item in data if isinstance(item, dict)]
+    return []
+
+
+def _gb(value):
+    try:
+        number = int(value or 0)
+    except (TypeError, ValueError):
+        return "نامشخص"
+    return "نامحدود" if number <= 0 else f"{number / _GB:.2f} GB"
+
+
+def _date(value):
+    if value in (None, "", 0, "0"):
+        return "بدون تاریخ"
+    try:
+        if isinstance(value, (int, float)) or str(value).isdigit():
+            dt = datetime.fromtimestamp(int(value), tz=timezone.utc)
+        else:
+            dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return dt.astimezone().strftime("%Y/%m/%d %H:%M")
+    except (ValueError, TypeError, OSError, OverflowError):
+        return str(value)
+
+
+def _status(value):
+    return {
+        "active": "فعال 🟢",
+        "disabled": "متوقف 🔴",
+        "on_hold": "در انتظار 🟠",
+        "limited": "اتمام حجم ⚠️",
+        "expired": "منقضی ⛔",
+    }.get(str(value or "").lower(), str(value or "نامشخص"))
+
+
+def _safe_username(value):
+    username = str(value or "").strip()
+    if not username or len(username) > 32 or not all(ch.isalnum() or ch in "_-" for ch in username):
+        raise ValueError("نام کاربری معتبر نیست.")
+    return username
+
+
+def _home_keyboard():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🔎 جستجوی اشتراک", callback_data="ali_admin_search")],
+        [InlineKeyboardButton("📊 آمار علی‌هاپ", callback_data="ali_admin_stats")],
+        [InlineKeyboardButton("🧩 بررسی گروه alihapp", callback_data="ali_admin_group")],
+        [InlineKeyboardButton("⬅️ پنل مدیریت", callback_data="admin_home")],
+    ])
+
+
+def _user_keyboard(username, status):
+    username = _safe_username(username)
+    status = str(status or "").lower()
+    rows = []
+    if status == "active":
+        rows.append([InlineKeyboardButton("⏸ توقف سرویس", callback_data=f"ali_admin_pause_{username}")])
+    else:
+        rows.append([InlineKeyboardButton("▶️ اجرای مجدد سرویس", callback_data=f"ali_admin_resume_{username}")])
+    rows.extend([
+        [InlineKeyboardButton("➕ افزایش حجم", callback_data=f"ali_admin_addvol_{username}")],
+        [InlineKeyboardButton("📦 تعیین سقف کل حجم", callback_data=f"ali_admin_limit_{username}")],
+        [InlineKeyboardButton("📅 افزایش مهلت (روز)", callback_data=f"ali_admin_days_{username}")],
+        [InlineKeyboardButton("♻️ ریست مصرف", callback_data=f"ali_admin_reset_{username}")],
+        [InlineKeyboardButton("⬅️ پنل علی‌هاپ", callback_data="ali_admin_home")],
+    ])
+    return InlineKeyboardMarkup(rows)
+
+
+async def _show_user(client, query, username):
+    api = AliHappClient()
+    payload = await api.get_user(username)
+    user = extract_user_data(payload)
+    if not user:
+        raise AliHappError("اطلاعات کاربر در علی‌هاپ پیدا نشد.")
+    limit = int(user.get("data_limit") or 0)
+    used = int(user.get("used_traffic") or 0)
+    remaining = max(0, limit - used) if limit > 0 else None
+    text = (
+        "👤 اطلاعات زنده اشتراک از علی‌هاپ\n\n"
+        f"🔑 نام کاربری: <code>{html.escape(str(user.get('username') or username))}</code>\n"
+        f"🔵 وضعیت: {_status(user.get('status'))}\n"
+        f"📦 سقف حجم: {_gb(limit)}\n"
+        f"📤 مصرف: {_gb(used)}\n"
+        f"📥 باقی‌مانده: {'نامحدود' if remaining is None else _gb(remaining)}\n"
+        f"📅 انقضا: {_date(user.get('expire'))}\n"
+        f"🟢 آخرین اتصال: {_date(user.get('online_at'))}"
+    )
+    await query.message.edit_text(
+        text,
+        reply_markup=_user_keyboard(username, user.get("status")),
+        parse_mode="html",
+    )
+    await query.answer()
+
+
+def register(app, config):
+    @app.on_message(filters.private & filters.command("alihapp"), group=-2)
+    async def ali_admin_command(client, message):
+        if not admin(message.from_user.id, config):
+            return
+        states.pop(message.from_user.id, None)
+        await message.reply_text("🛰️ مدیریت علی‌هاپ", reply_markup=_home_keyboard())
+        raise StopPropagation
+
+    @app.on_callback_query(filters.regex(r"^ali_admin_home$"))
+    async def ali_admin_home(client, query):
+        if not admin(query.from_user.id, config):
+            await query.answer("دسترسی ندارید.", show_alert=True)
+            return
+        states.pop(query.from_user.id, None)
+        await query.message.edit_text("🛰️ مدیریت علی‌هاپ\n\nعملیات مدیریتی مستقیماً روی پنل علی‌هاپ انجام می‌شود.", reply_markup=_home_keyboard())
+        await query.answer()
+
+    @app.on_callback_query(filters.regex(r"^ali_admin_search$"))
+    async def ali_admin_search(client, query):
+        if not admin(query.from_user.id, config):
+            return
+        states[query.from_user.id] = {"step": "search"}
+        await query.message.edit_text("نام کاربری اشتراک را بفرستید تا اطلاعات زنده آن از علی‌هاپ دریافت شود.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("لغو", callback_data="ali_admin_home")]]))
+        await query.answer()
+
+    @app.on_callback_query(filters.regex(r"^ali_admin_stats$"))
+    async def ali_admin_stats(client, query):
+        if not admin(query.from_user.id, config):
+            return
+        await query.answer("در حال دریافت آمار...")
+        try:
+            api = AliHappClient()
+            payload = await api.users()
+            users = _users_from_response(payload)
+            counts = {}
+            total_used = 0
+            for item in users:
+                status = str(item.get("status") or "unknown").lower()
+                counts[status] = counts.get(status, 0) + 1
+                try:
+                    total_used += int(item.get("used_traffic") or 0)
+                except (TypeError, ValueError):
+                    pass
+            text = (
+                "📊 آمار دریافتی از علی‌هاپ\n\n"
+                f"👥 تعداد رکوردهای دریافتی: {len(users)}\n"
+                f"🟢 فعال: {counts.get('active', 0)}\n"
+                f"🔴 متوقف: {counts.get('disabled', 0)}\n"
+                f"🟠 در انتظار: {counts.get('on_hold', 0)}\n"
+                f"⚠️ اتمام حجم: {counts.get('limited', 0)}\n"
+                f"⛔ منقضی: {counts.get('expired', 0)}\n"
+                f"📤 مجموع مصرف رکوردهای دریافتی: {_gb(total_used)}"
+            )
+            if isinstance(payload, dict) and payload.get("total") is not None:
+                text += f"\n📚 کل رکورد اعلام‌شده توسط API: {payload['total']}"
+            await query.message.edit_text(text, reply_markup=_home_keyboard())
+        except Exception as exc:
+            await query.message.edit_text(f"❌ دریافت آمار ناموفق بود:\n{html.escape(str(exc)[:700])}", reply_markup=_home_keyboard())
+
+    @app.on_callback_query(filters.regex(r"^ali_admin_group$"))
+    async def ali_admin_group(client, query):
+        if not admin(query.from_user.id, config):
+            return
+        try:
+            api = AliHappClient()
+            group_id = await api.get_default_group_id()
+            details = await api.request("GET", f"/group/{group_id}")
+            tags = details.get("inbound_tags") or []
+            text = (
+                "🧩 وضعیت گروه دسترسی Hermes\n\n"
+                f"نام: <code>alihapp</code>\n"
+                f"شناسه: <code>{group_id}</code>\n"
+                f"وضعیت: {'غیرفعال' if details.get('is_disabled') else 'فعال'}\n"
+                f"Inboundها: {len(tags)}\n"
+                + ("\n".join(f"• <code>{html.escape(str(tag))}</code>" for tag in tags) if tags else "هیچ Inbound ثبت نشده است.")
+            )
+            await query.message.edit_text(text, reply_markup=_home_keyboard(), parse_mode="html")
+            await query.answer()
+        except Exception as exc:
+            await query.answer(f"خطا: {str(exc)[:180]}", show_alert=True)
+
+    @app.on_callback_query(filters.regex(r"^ali_admin_(pause|resume|reset)_([A-Za-z0-9_-]{1,32})$"))
+    async def ali_admin_user_action(client, query):
+        if not admin(query.from_user.id, config):
+            return
+        _, _, action, username = query.data.split("_", 3)
+        try:
+            api = AliHappClient()
+            if action == "pause":
+                await api.update_user(username, status="disabled")
+                message = "سرویس متوقف شد."
+            elif action == "resume":
+                await api.update_user(username, status="active")
+                message = "سرویس دوباره فعال شد."
+            else:
+                await api.reset_user(username)
+                message = "مصرف سرویس ریست شد."
+            await query.answer(message, show_alert=True)
+            await _show_user(client, query, username)
+        except Exception as exc:
+            await query.answer(f"عملیات انجام نشد: {str(exc)[:160]}", show_alert=True)
+
+    @app.on_callback_query(filters.regex(r"^ali_admin_(addvol|limit|days)_([A-Za-z0-9_-]{1,32})$"))
+    async def ali_admin_user_edit_prompt(client, query):
+        if not admin(query.from_user.id, config):
+            return
+        _, _, action, username = query.data.split("_", 3)
+        labels = {
+            "addvol": "چند گیگابایت به سقف فعلی اضافه شود؟ فقط عدد مثبت بفرستید.",
+            "limit": "سقف کل جدید را برحسب گیگابایت بفرستید. این مقدار جایگزین سقف فعلی می‌شود.",
+            "days": "چند روز به تاریخ انقضای فعلی اضافه شود؟ فقط عدد مثبت بفرستید.",
+        }
+        states[query.from_user.id] = {"step": action, "username": username}
+        await query.message.edit_text(labels[action], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("لغو", callback_data="ali_admin_home")]]))
+        await query.answer()
+
+    @app.on_message(filters.private & filters.text, group=-2)
+    async def ali_admin_text(client, message):
+        user_id = message.from_user.id
+        if not admin(user_id, config):
+            return
+        state = states.get(user_id)
+        if not state:
+            return
+        text = message.text.strip()
+        if text in ("/cancel", "لغو"):
+            states.pop(user_id, None)
+            await message.reply_text("عملیات لغو شد.", reply_markup=_home_keyboard())
+            raise StopPropagation
+        step = state.get("step")
+        if step == "search":
+            try:
+                username = _safe_username(text)
+                payload = await AliHappClient().get_user(username)
+                user = extract_user_data(payload)
+                if not user:
+                    raise AliHappError("کاربر پیدا نشد.")
+                states.pop(user_id, None)
+                limit = int(user.get("data_limit") or 0)
+                used = int(user.get("used_traffic") or 0)
+                remaining = max(0, limit - used) if limit > 0 else None
+                summary = (
+                    "👤 اطلاعات زنده اشتراک\n\n"
+                    f"🔑 نام کاربری: <code>{html.escape(str(user.get('username') or username))}</code>\n"
+                    f"🔵 وضعیت: {_status(user.get('status'))}\n"
+                    f"📦 سقف حجم: {_gb(limit)}\n"
+                    f"📤 مصرف: {_gb(used)}\n"
+                    f"📥 باقی‌مانده: {'نامحدود' if remaining is None else _gb(remaining)}\n"
+                    f"📅 انقضا: {_date(user.get('expire'))}"
+                )
+                await message.reply_text(summary, reply_markup=_user_keyboard(username, user.get("status")), parse_mode="html")
+            except Exception as exc:
+                await message.reply_text(f"❌ {html.escape(str(exc)[:500])}\nنام کاربری را دوباره بفرستید یا /cancel را بزنید.")
+            raise StopPropagation
+
+        try:
+            amount = int(text)
+            if amount <= 0:
+                raise ValueError
+            username = _safe_username(state.get("username"))
+            api = AliHappClient()
+            current = extract_user_data(await api.get_user(username))
+            if step == "addvol":
+                current_limit = int(current.get("data_limit") or 0)
+                if current_limit <= 0:
+                    raise AliHappError("سقف فعلی نامحدود یا نامشخص است؛ افزایش خودکار ممکن نیست.")
+                await api.update_user(username, data_limit_bytes=current_limit + amount * _GB)
+                result = f"{amount} گیگابایت به سقف فعلی اضافه شد."
+            elif step == "limit":
+                await api.update_user(username, volume_gb=amount)
+                result = f"سقف کل سرویس روی {amount} گیگابایت تنظیم شد."
+            elif step == "days":
+                raw_expire = current.get("expire")
+                if isinstance(raw_expire, (int, float)) and raw_expire > 0:
+                    base = datetime.fromtimestamp(raw_expire, tz=timezone.utc)
+                elif isinstance(raw_expire, str) and raw_expire.isdigit() and int(raw_expire) > 0:
+                    base = datetime.fromtimestamp(int(raw_expire), tz=timezone.utc)
+                else:
+                    base = datetime.now(timezone.utc)
+                new_expire = int((max(base, datetime.now(timezone.utc)) + timedelta(days=amount)).timestamp())
+                await api.update_user(username, expire=new_expire)
+                result = f"{amount} روز به مهلت سرویس اضافه شد."
+            else:
+                raise ValueError("عملیات ناشناخته است.")
+            states.pop(user_id, None)
+            await message.reply_text(f"✅ {result}\n\nبرای دیدن وضعیت جدید از /alihapp استفاده کنید.")
+        except (ValueError, TypeError):
+            await message.reply_text("❌ فقط یک عدد صحیح مثبت بفرستید.")
+        except Exception as exc:
+            await message.reply_text(f"❌ تغییر انجام نشد: {html.escape(str(exc)[:500])}")
+        raise StopPropagation
