@@ -3531,7 +3531,7 @@ def register(app, config):
         )
 
 
-@app.on_callback_query(
+    @app.on_callback_query(
         filters.regex(r"^admin_sdel_\d+$")
     )
     async def admin_sub_delete(client, query):
