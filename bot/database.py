@@ -179,6 +179,19 @@ def init_db():
             created_by INTEGER
         )
     """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS partners (
+            user_id INTEGER PRIMARY KEY,
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            created_by INTEGER
+        )
+    """)
+    order_columns = {row["name"] for row in cur.execute("PRAGMA table_info(orders)").fetchall()}
+    if "payment_method" not in order_columns:
+        cur.execute("ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'card'")
+
     cur.execute("""
         CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_reference_once
         ON wallet_transactions(reference_type, reference_id, transaction_type)
@@ -1707,6 +1720,164 @@ def get_wallet_transactions(user_id, limit=30):
     ).fetchall()
     conn.close()
     return [dict(row) for row in rows]
+
+
+def add_partner(user_id, created_by=None):
+    conn = get_connection()
+    conn.execute("""
+        INSERT INTO partners (user_id, active, created_at, created_by)
+        VALUES (?, 1, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET active = 1, created_by = excluded.created_by
+    """, (int(user_id), now(), created_by))
+    conn.commit()
+    conn.close()
+    return True
+
+
+def remove_partner(user_id):
+    conn = get_connection()
+    cur = conn.execute("DELETE FROM partners WHERE user_id = ?", (int(user_id),))
+    conn.commit()
+    conn.close()
+    return cur.rowcount > 0
+
+
+def is_partner(user_id):
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT 1 FROM partners WHERE user_id = ? AND active = 1",
+        (int(user_id),)
+    ).fetchone()
+    conn.close()
+    return bool(row)
+
+
+def create_wallet_order(user_id, service_id, service_name, order_type, username,
+                        original_price, discount_percent, final_price, coupon=None,
+                        volume_gb=None):
+    """Create an already-paid wallet order and debit its exact due amount atomically."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("BEGIN IMMEDIATE")
+    try:
+        pending_order = cur.execute(
+            "SELECT id FROM orders WHERE user_id = ? AND status = 'pending' LIMIT 1",
+            (user_id,)
+        ).fetchone()
+        pending_invoice = cur.execute("""
+            SELECT id FROM invoices
+            WHERE user_id = ? AND status = 'pending' AND approval_required = 1
+            LIMIT 1
+        """, (user_id,)).fetchone()
+        if pending_order or pending_invoice:
+            raise ValueError("یک سفارش یا پرداخت در انتظار دارید؛ ابتدا آن را تکمیل کنید.")
+
+        if coupon:
+            coupon_row = cur.execute("""
+                SELECT id, percent FROM coupons
+                WHERE code = ? AND active = 1
+                  AND (expires_at IS NULL OR expires_at = '' OR expires_at >= ?)
+                  AND (max_uses = 0 OR used_count < max_uses)
+            """, (str(coupon).upper(), now())).fetchone()
+            if not coupon_row or int(discount_percent) != int(coupon_row["percent"]):
+                raise ValueError("کد تخفیف دیگر معتبر نیست.")
+            cur.execute("""
+                UPDATE coupons SET used_count = used_count + 1
+                WHERE id = ? AND active = 1 AND (max_uses = 0 OR used_count < max_uses)
+            """, (coupon_row["id"],))
+            if cur.rowcount != 1:
+                raise ValueError("ظرفیت استفاده از کد تخفیف تمام شده است.")
+
+        ledger_row = cur.execute(
+            "SELECT COALESCE(SUM(amount), 0) AS balance FROM customer_ledger WHERE user_id = ?",
+            (user_id,)
+        ).fetchone()
+        reserved_row = cur.execute(
+            "SELECT COALESCE(SUM(balance_before), 0) AS reserved FROM orders WHERE user_id = ? AND status = 'pending'",
+            (user_id,)
+        ).fetchone()
+        balance_before = int(ledger_row["balance"] or 0) - int(reserved_row["reserved"] or 0)
+        due = max(0, int(final_price) + balance_before)
+        wallet_row = cur.execute(
+            "SELECT COALESCE(SUM(amount), 0) AS balance FROM wallet_transactions WHERE user_id = ?",
+            (user_id,)
+        ).fetchone()
+        wallet_balance = int(wallet_row["balance"] or 0)
+        if wallet_balance < due:
+            raise ValueError(f"موجودی کیف پول کافی نیست. مبلغ لازم: {due:,} تومان | موجودی: {wallet_balance:,} تومان")
+
+        cur.execute("""
+            INSERT INTO orders (
+                user_id, service_id, service_name, order_type, username,
+                original_price, discount_percent, final_price, coupon, volume_gb,
+                status, created_at, approved_at, balance_before, expected_total,
+                payment_method, receipt_file_id
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?, 'wallet', 'WALLET')
+        """, (user_id, service_id, service_name, order_type, username,
+              original_price, discount_percent, final_price, coupon, int(volume_gb or 0),
+              now(), now(), balance_before, due))
+        order_id = cur.lastrowid
+
+        if due:
+            cur.execute("""
+                INSERT INTO wallet_transactions
+                (user_id, amount, transaction_type, description, reference_type, reference_id, created_at)
+                VALUES (?, ?, 'debit', ?, 'order', ?, ?)
+            """, (user_id, -due, f"پرداخت سفارش #{order_id} از کیف پول", order_id, now()))
+
+        current_row = cur.execute(
+            "SELECT COALESCE(SUM(amount), 0) AS balance FROM customer_ledger WHERE user_id = ?",
+            (user_id,)
+        ).fetchone()
+        current_balance = int(current_row["balance"] or 0)
+        if balance_before > 0 and current_balance > 0:
+            settlement = -min(balance_before, current_balance)
+        elif balance_before < 0 and current_balance < 0:
+            settlement = min(-balance_before, -current_balance, int(final_price))
+        else:
+            settlement = 0
+        if settlement:
+            cur.execute("""
+                INSERT INTO customer_ledger (user_id, amount, description, created_at)
+                VALUES (?, ?, ?, ?)
+            """, (user_id, settlement, f"تسویه مانده حساب در سفارش کیف پول #{order_id}", now()))
+
+        conn.commit()
+        return order_id
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def refund_wallet_order(order_id, reason="بازگشت وجه به‌دلیل ناموفق بودن ساخت سرویس"):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("BEGIN IMMEDIATE")
+    order = cur.execute(
+        "SELECT user_id, expected_total, payment_method FROM orders WHERE id = ?",
+        (order_id,)
+    ).fetchone()
+    if not order or order["payment_method"] != "wallet":
+        conn.rollback()
+        conn.close()
+        return False
+    amount = int(order["expected_total"] or 0)
+    if amount <= 0:
+        conn.rollback()
+        conn.close()
+        return True
+    cur.execute("""
+        INSERT OR IGNORE INTO wallet_transactions
+        (user_id, amount, transaction_type, description, reference_type, reference_id, created_at)
+        VALUES (?, ?, 'refund', ?, 'order', ?, ?)
+    """, (order["user_id"], amount, f"{reason} | سفارش #{order_id}", order_id, now()))
+    changed = cur.rowcount == 1
+    conn.commit()
+    conn.close()
+    return changed
 
 
 def create_wallet_topup_invoice(user_id, amount):
