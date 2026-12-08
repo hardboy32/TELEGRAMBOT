@@ -1,3 +1,4 @@
+import asyncio
 import os
 import sqlite3
 import tempfile
@@ -234,6 +235,33 @@ class AliHappClientTests(unittest.IsolatedAsyncioTestCase):
             extract_subscription_url(payload),
             "https://vpn.example/sub/customer"
         )
+
+    async def test_concurrent_renewals_do_not_overwrite_each_other(self):
+        client = AliHappClient(base_url="https://example.invalid/api", api_key="test-key")
+        current_limit = 10 * 1024 ** 3
+
+        async def fake_get_user(username):
+            await asyncio.sleep(0)
+            return {"username": username, "data_limit": current_limit}
+
+        async def fake_update_user(username, *, data_limit_bytes=None, **kwargs):
+            nonlocal current_limit
+            await asyncio.sleep(0)
+            current_limit = data_limit_bytes
+            return {
+                "username": username,
+                "data_limit": current_limit,
+                "subscription_url": "https://vpn.example/sub/customer"
+            }
+
+        client.get_user = fake_get_user
+        client.update_user = fake_update_user
+
+        await asyncio.gather(
+            client.renew_user("customer", 5),
+            client.renew_user("CUSTOMER", 5)
+        )
+        self.assertEqual(current_limit, 20 * 1024 ** 3)
 
     async def test_create_user_sends_empty_proxy_table_and_byte_quota(self):
         client = AliHappClient(base_url="https://example.invalid/api", api_key="test-key")
