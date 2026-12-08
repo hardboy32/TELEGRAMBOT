@@ -68,6 +68,8 @@ from bot.alihapp import (
     AliHappClient, AliHappError, extract_user_data, extract_subscription_url
 )
 
+from bot.referrals import record_successful_purchase
+
 def _api_user_data(payload):
     return extract_user_data(payload)
 
@@ -262,6 +264,7 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
             user_id=user_id, order_id=order_id, service_name=order["service_name"],
             username=username, subscription_url=subscription_url, config_text=None
         )
+        await record_successful_purchase(client, user_id, order_id)
         try:
             await client.send_message(
                 user_id,
