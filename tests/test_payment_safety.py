@@ -9,7 +9,6 @@ from bot.alihapp import (
     AliHappClient, extract_user_data, extract_subscription_url
 )
 from bot.helpers import append_username_suffix
-from bot import remote_storage
 
 
 class UsernameSuffixTests(unittest.TestCase):
