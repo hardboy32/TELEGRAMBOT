@@ -71,7 +71,9 @@ from bot.database import (
     record_invoice_partial_payment,
     set_setting,
     get_setting,
-    get_wallet_balance
+    get_wallet_balance,
+    add_partner,
+    remove_partner
 )
 
 
@@ -106,6 +108,7 @@ def admin_reply_menu():
                 KeyboardButton("💳 تنظیمات پرداخت"),
                 KeyboardButton("💰 قیمت هر گیگ")
             ],
+            [KeyboardButton("🤝 مدیریت همکاران")],
             [KeyboardButton("📚 مدیریت آموزش")],
             [
                 KeyboardButton("🏠 منوی کاربر")
@@ -829,6 +832,17 @@ def register(app, config):
 
             raise StopPropagation
 
+        if text == "🤝 مدیریت همکاران":
+            admin_states[user_id] = {"step": "partner_manage"}
+            await message.reply_text(
+                "🤝 مدیریت همکاران\n\n"
+                "برای افزودن همکار، شناسه عددی تلگرام را ارسال کنید.\n"
+                "برای حذف، عبارت «حذف» و سپس شناسه را بفرستید.\n\n"
+                "مثال افزودن: 123456789\n"
+                "مثال حذف: حذف 123456789"
+            )
+            raise StopPropagation
+
         if text == "💰 قیمت هر گیگ":
             current = int(get_setting("price_per_gb", "7000") or 7000)
             admin_states[user_id] = {"step": "price_per_gb"}
@@ -914,6 +928,33 @@ def register(app, config):
             raise StopPropagation
 
         state = admin_states.get(user_id)
+
+        if state and state.get("step") == "partner_manage":
+            try:
+                parts = text.split()
+                if len(parts) == 1:
+                    target_id = int(parts[0])
+                    add_partner(target_id, created_by=user_id)
+                    await message.reply_text(
+                        f"✅ کاربر {target_id} به همکاران اضافه شد. از این به بعد ۱۵٪ تخفیف دارد.",
+                        reply_markup=admin_reply_menu()
+                    )
+                elif len(parts) == 2 and parts[0] in ("حذف", "remove", "delete"):
+                    target_id = int(parts[1])
+                    removed = remove_partner(target_id)
+                    await message.reply_text(
+                        "✅ همکار حذف شد." if removed else "این شناسه در فهرست همکاران نبود.",
+                        reply_markup=admin_reply_menu()
+                    )
+                else:
+                    raise ValueError()
+            except ValueError:
+                await message.reply_text(
+                    "شناسه باید عددی باشد. برای حذف بنویسید: حذف 123456789"
+                )
+            else:
+                admin_states.pop(user_id, None)
+            raise StopPropagation
 
         if state and state.get("step") == "invoice_partial_amount":
             try:
