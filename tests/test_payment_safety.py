@@ -124,17 +124,20 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertTrue(database.record_successful_referral(100, 200, 2))
         self.assertEqual(database.get_referral_count(100), 1)
 
-    def test_approved_order_linked_to_subscription_cannot_be_deleted(self):
+    def test_admin_can_delete_approved_order_and_linked_subscription(self):
         order_id = self._order()
         self.assertTrue(database.set_receipt(order_id, "photo-file-id"))
         self.assertTrue(database.approve_order(order_id))
-        database.save_subscription(
+        subscription_id = database.save_subscription(
             user_id=100, order_id=order_id, service_name="Test",
             username="customer", subscription_url="https://example.invalid",
             config_text="config"
         )
-        self.assertFalse(database.delete_order(order_id))
-        self.assertIsNotNone(database.get_order(order_id))
+
+        # Admin deletion intentionally removes the linked subscription too.
+        self.assertTrue(database.delete_order(order_id))
+        self.assertIsNone(database.get_order(order_id))
+        self.assertIsNone(database.get_subscription(subscription_id))
 
 
 if __name__ == "__main__":
