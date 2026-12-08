@@ -1358,10 +1358,9 @@ def register(app, config):
             )
             return
 
-        discount = state.get(
-            "discount",
-            0
-        )
+        discount = int(state.get("discount", 0) or 0)
+        if is_partner(user_id):
+            discount = max(discount, 15)
 
         coupon = state.get("coupon")
 
@@ -1374,11 +1373,11 @@ def register(app, config):
             coupon_obj = get_coupon(coupon)
 
             if not coupon_obj:
-                discount = 0
+                discount = 15 if is_partner(user_id) else 0
                 coupon = None
 
             else:
-                discount = coupon_obj["percent"]
+                discount = max(discount, int(coupon_obj["percent"]))
 
                 _, final_price = calc(
                     service["price"],
@@ -1855,14 +1854,21 @@ def register(app, config):
             f"📦 سرویس: {service['name']}\n"
             f"💾 حجم: {service['volume_gb']}GB\n"
             f"👤 نام کاربری: {sub['username']}\n"
-            f"💰 مبلغ: {format_price(service['price'])} تومان\n\n"
-            "برای ادامه تأیید کنید:",
+            f"💰 مبلغ: {format_price(calc(service['price'], partner_discount)[1])} تومان"
+            + ("\n🤝 تخفیف همکار: ۱۵٪" if partner_discount else "")
+            + "\n\nبرای ادامه تأیید کنید:",
             reply_markup=InlineKeyboardMarkup(
                 [
                     [
                         InlineKeyboardButton(
-                            "✅ تأیید تمدید",
+                            "💳 پرداخت کارت‌به‌کارت",
                             callback_data="confirm_renew"
+                        )
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "💰 پرداخت با کیف پول",
+                            callback_data="confirm_wallet_renew"
                         )
                     ],
                     [
@@ -1922,6 +1928,8 @@ def register(app, config):
             )
             return
 
+        discount = 15 if is_partner(user_id) else 0
+        _, renew_price = calc(service["price"], discount)
         order_id = create_order(
             user_id=user_id,
             service_id=service["id"],
@@ -1929,8 +1937,8 @@ def register(app, config):
             order_type="renew",
             username=state["username"],
             original_price=service["price"],
-            discount_percent=0,
-            final_price=service["price"],
+            discount_percent=discount,
+            final_price=renew_price,
             coupon=None
         )
 
