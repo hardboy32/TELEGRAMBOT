@@ -10,7 +10,9 @@ from pyrogram.types import (
 )
 
 from bot.helpers import admin, format_price, save_config
-from bot.alihapp import AliHappClient, AliHappError
+from bot.alihapp import (
+    AliHappClient, AliHappError, extract_user_data, extract_subscription_url
+)
 from bot.keyboards import main_menu
 from bot.remote_storage import store_media_message
 
@@ -432,13 +434,6 @@ def order_keyboard(order_id, has_receipt=True, status="pending"):
         rows.append([InlineKeyboardButton(
             "⏳ منتظر ارسال رسید مشتری",
             callback_data=f"admin_order_{order_id}"
-        )])
-    # Keep the config action on the order detail card after approval;
-    # admins may have opened that card before approving the payment.
-    if has_receipt:
-        rows.append([InlineKeyboardButton(
-            "⚙️ ثبت کانفیگ",
-            callback_data=f"admin_config_{order_id}"
         )])
     if status == "pending":
         rows.append([InlineKeyboardButton(
@@ -1213,6 +1208,10 @@ def register(app, config):
         # =====================================================
 
         if step == "config":
+            admin_states.pop(user_id, None)
+            await message.reply_text("ثبت دستی کانفیگ غیرفعال است؛ سرویس‌ها فقط از طریق علی‌هاپ ساخته می‌شوند.")
+            raise StopPropagation
+
 
             order_id = state["order_id"]
 
@@ -1483,7 +1482,11 @@ def register(app, config):
             )
             raise StopPropagation
 
-        if step == "manual_sub_service":
+        if step in ("manual_sub_service", "manual_sub_username", "manual_sub_config"):
+            admin_states.pop(user_id, None)
+            await message.reply_text("ثبت اشتراک دستی غیرفعال است؛ مدیریت اکانت‌ها فقط از طریق علی‌هاپ انجام می‌شود.")
+            raise StopPropagation
+
 
             state["service_name"] = text
             state["step"] = "manual_sub_username"
@@ -2199,7 +2202,7 @@ def register(app, config):
             return
 
         # When AliHapp is configured, provision the VPN user directly.
-        # If it is not configured, preserve the existing manual-config workflow.
+        # All provisioning must go through AliHapp; no legacy manual fallback.
         alihapp = AliHappClient()
         if alihapp.configured:
             try:
@@ -2222,13 +2225,7 @@ def register(app, config):
                         note=f"Hermes order #{order_id}",
                     )
                     group_name = "اکانت جدید"
-                    user_data = api_user.get("user", api_user) if isinstance(api_user, dict) else {}
-                    subscription_url = (
-                        user_data.get("subscription_url")
-                        or user_data.get("subscription_link")
-                        or user_data.get("subscription")
-                        or ""
-                    )
+                    subscription_url = extract_subscription_url(api_user)
                 if not subscription_url:
                     raise AliHappError(
                         "کاربر در علی‌هاپ ساخته شد، اما لینک اشتراک در پاسخ API نبود. "
@@ -3356,7 +3353,7 @@ def register(app, config):
         if api.configured and sub.get("username"):
             try:
                 raw = await api.get_user(sub["username"])
-                api_user = raw.get("user", raw) if isinstance(raw, dict) else {}
+                api_user = extract_user_data(raw)
                 limit = int(api_user.get("data_limit") or 0)
                 used = int(api_user.get("used_traffic") or 0)
                 def _bytes_label(value):
