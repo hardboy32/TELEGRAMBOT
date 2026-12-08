@@ -1,4 +1,5 @@
 import html
+from datetime import datetime, timezone
 from pyrogram import filters, enums, StopPropagation
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
@@ -52,6 +53,64 @@ from bot.keyboards import (
 )
 
 from bot.remote_storage import store_media_message
+
+from bot.alihapp import AliHappClient, AliHappError
+
+def _api_user_data(payload):
+    if not isinstance(payload, dict): return {}
+    user = payload.get('user', payload)
+    return user if isinstance(user, dict) else {}
+
+def _format_traffic(value):
+    try: amount = max(0, int(value or 0))
+    except (TypeError, ValueError): return 'نامشخص'
+    for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
+        if amount < 1024 or unit == 'TB': return f'{amount:.2f} {unit}'
+        amount /= 1024
+    return f'{amount:.2f} TB'
+
+def _format_api_expire(value):
+    if value in (None, '', 0, '0'): return 'نامحدود'
+    try:
+        if isinstance(value, (int, float)) or str(value).isdigit():
+            dt = datetime.fromtimestamp(int(value), tz=timezone.utc)
+        else:
+            dt = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+        return dt.astimezone().strftime('%Y/%m/%d %H:%M')
+    except (ValueError, TypeError, OSError, OverflowError): return str(value)
+
+def _api_status_label(status):
+    return {'active':'فعال 🟢','disabled':'غیرفعال 🔴','on_hold':'متوقف موقت 🟠','limited':'اتمام حجم ⚠️','expired':'منقضی‌شده ⛔'}.get(str(status or '').lower(), str(status or 'نامشخص'))
+
+async def _live_subscription_details(sub):
+    username = str(sub.get('username') or '').strip()
+    if not username: return None, None, 'نام کاربری این اشتراک ثبت نشده است.'
+    api = AliHappClient()
+    if not api.configured: return None, None, 'کلید اتصال علی‌هاپ تنظیم نشده است.'
+    try:
+        raw = await api.get_user(username)
+        user = _api_user_data(raw)
+        if not user: return None, None, 'اطلاعات این کاربر از علی‌هاپ دریافت نشد.'
+        limit = int(user.get('data_limit') or 0)
+        used = int(user.get('used_traffic') or 0)
+        left = max(0, limit - used) if limit > 0 else None
+        lines = [
+            f"📦 سرویس: {html.escape(str(sub.get('service_name') or 'VPN'))}",
+            f"👤 نام کاربری: <code>{html.escape(username)}</code>",
+            f"🔵 وضعیت: {_api_status_label(user.get('status'))}",
+            f"💾 حجم کل: {'نامحدود' if limit <= 0 else _format_traffic(limit)}",
+            f"📤 مصرف‌شده: {_format_traffic(used)}",
+            f"📥 باقی‌مانده: {'نامحدود' if left is None else _format_traffic(left)}",
+            f"📅 انقضا: {_format_api_expire(user.get('expire'))}",
+        ]
+        if user.get('online_at'): lines.append(f"🟢 آخرین اتصال: {_format_api_expire(user.get('online_at'))}")
+        if user.get('created_at'): lines.append(f"🗓 ایجاد اکانت: {_format_api_expire(user.get('created_at'))}")
+        url = user.get('subscription_url') or user.get('subscription_link') or user.get('subscription') or sub.get('subscription_url') or ''
+        return '\n'.join(lines), str(url or ''), None
+    except AliHappError as exc: return None, None, str(exc)
+    except Exception as exc:
+        print(f"AliHapp status lookup error for {username}: {exc}")
+        return None, None, 'خطای پیش‌بینی‌نشده هنگام دریافت وضعیت از علی‌هاپ.'
 
 from bot.messages import (
     welcome,
