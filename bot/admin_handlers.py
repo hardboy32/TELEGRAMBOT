@@ -1209,7 +1209,7 @@ def register(app, config):
 
         if step == "config":
             admin_states.pop(user_id, None)
-            await message.reply_text("ثبت دستی کانفیگ غیرفعال است؛ سرویس‌ها فقط از طریق علی‌هاپ ساخته می‌شوند.")
+            await message.reply_text("این مسیر قدیمی غیرفعال است؛ سفارش‌های جدید فقط به‌صورت خودکار از طریق علی‌هاپ تکمیل می‌شوند.")
             raise StopPropagation
 
         # =====================================================
