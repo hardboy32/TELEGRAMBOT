@@ -1968,9 +1968,15 @@ def refund_wallet_order(order_id, reason="بازگشت وجه به‌دلیل ن
             UPDATE coupons SET used_count = MAX(0, used_count - 1)
             WHERE code = ?
         """, (str(order["coupon"]).upper(),))
+    already_refunded = cur.execute("""
+        SELECT 1 FROM wallet_transactions
+        WHERE reference_type = 'order' AND reference_id = ?
+          AND transaction_type = 'refund'
+        LIMIT 1
+    """, (order_id,)).fetchone() is not None
     conn.commit()
     conn.close()
-    return changed
+    return changed or already_refunded
 
 
 def create_wallet_topup_invoice(user_id, amount):
