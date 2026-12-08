@@ -73,11 +73,6 @@ class AliHappClient:
         }
         if expire is not None:
             payload["expire"] = int(expire)
-        if status is not None:
-            allowed = {"active", "disabled", "on_hold"}
-            if str(status) not in allowed:
-                raise AliHappError("وضعیت انتخاب‌شده برای اکانت معتبر نیست.")
-            payload["status"] = str(status)
         if note:
             payload["note"] = str(note)[:500]
         return await self.request("POST", "/user", payload=payload)
