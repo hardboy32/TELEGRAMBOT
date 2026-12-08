@@ -3183,8 +3183,8 @@ def register(app, config):
                 InlineKeyboardButton("♻️ ریست مصرف حجم", callback_data=f"admin_api_reset_{sub_id}")
             ],
             [
-                InlineKeyboardButton("🟢 فعال‌سازی", callback_data=f"admin_api_status_active_{sub_id}"),
-                InlineKeyboardButton("🔴 غیرفعال‌سازی", callback_data=f"admin_api_status_disabled_{sub_id}")
+                InlineKeyboardButton("▶️ اجرای مجدد سرویس", callback_data=f"admin_api_status_active_{sub_id}"),
+                InlineKeyboardButton("⏸ توقف سرویس", callback_data=f"admin_api_status_disabled_{sub_id}")
             ],
             [
                 InlineKeyboardButton("🗑 حذف اکانت از علی‌هاپ", callback_data=f"admin_api_delete_{sub_id}")
