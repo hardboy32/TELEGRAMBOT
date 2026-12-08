@@ -76,11 +76,16 @@ class AliHappClient:
         }
         if expire is not None:
             payload["expire"] = int(expire)
+        if status is not None:
+            allowed = {"active", "disabled", "on_hold"}
+            if str(status) not in allowed:
+                raise AliHappError("وضعیت انتخاب‌شده برای اکانت معتبر نیست.")
+            payload["status"] = str(status)
         if note:
             payload["note"] = str(note)[:500]
         return await self.request("POST", "/user", payload=payload)
 
-    async def update_user(self, username, *, volume_gb=None, data_limit_bytes=None, group_id=None, expire=None):
+    async def update_user(self, username, *, volume_gb=None, data_limit_bytes=None, group_id=None, expire=None, status=None):
         payload = {}
         if data_limit_bytes is not None:
             payload["data_limit"] = int(data_limit_bytes)
