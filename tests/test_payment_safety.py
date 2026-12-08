@@ -13,9 +13,9 @@ from bot.helpers import append_username_suffix
 
 class SubscriptionQrTests(unittest.TestCase):
     def test_subscription_qr_is_a_png_image_for_the_exact_subscription_url(self):
-        from bot.user_handlers import _subscription_qr_file
+        from bot.qr import subscription_qr_file
 
-        qr_file = _subscription_qr_file("https://vpn.example/sub/pari_12345")
+        qr_file = subscription_qr_file("https://vpn.example/sub/pari_12345")
         self.assertEqual(qr_file.read(8), bytes([137, 80, 78, 71, 13, 10, 26, 10]))
         qr_file.close()
 
