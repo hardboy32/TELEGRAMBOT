@@ -1,4 +1,5 @@
 import html
+import secrets
 from datetime import datetime, timezone
 from pyrogram import filters, enums, StopPropagation
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
@@ -46,6 +47,7 @@ from bot.helpers import (
     referral_link,
     normalize_username,
     valid_username,
+    append_username_suffix,
     format_price
 )
 
@@ -1309,16 +1311,56 @@ def register(app, config):
 
         if state and state.get("step") == "username":
 
-            username = normalize_username(text)
+            base_username = normalize_username(text).lower()
 
-            if not valid_username(username):
-
+            if not valid_username(base_username) or len(base_username) > 26:
                 await message.reply_text(
                     "❌ نام کاربری نامعتبر است.\n\n"
                     "فقط حروف انگلیسی، عدد و _ مجاز است.\n"
-                    "حداقل ۳ و حداکثر ۳۲ کاراکتر."
+                    "نام اصلی باید بین ۳ تا ۲۶ کاراکتر باشد؛ ربات یک آندرلاین و ۵ رقم تصادفی به آن اضافه می‌کند."
                 )
+                return
 
+            alihapp = AliHappClient()
+            if not alihapp.configured:
+                await message.reply_text(
+                    "❌ اتصال علی‌هاپ تنظیم نشده است؛ فعلاً امکان ثبت نام کاربری و خرید وجود ندارد."
+                )
+                return
+
+            username = None
+            for _ in range(12):
+                suffix = f"{secrets.randbelow(90000) + 10000:05d}"
+                candidate = append_username_suffix(base_username, suffix)
+                try:
+                    remote_payload = await alihapp.get_user(candidate)
+                    remote_user = extract_user_data(remote_payload)
+                    if str(remote_user.get("username") or "").lower() == candidate.lower():
+                        continue
+                    raise AliHappError(
+                        "پاسخ بررسی نام کاربری از علی‌هاپ قابل تشخیص نیست؛ دوباره تلاش کنید."
+                    )
+                except AliHappError as exc:
+                    error_text = str(exc).lower()
+                    if "404" in error_text or "not found" in error_text:
+                        username = candidate
+                        break
+                    await message.reply_text(
+                        "⚠️ امکان بررسی یکتابودن نام کاربری در علی‌هاپ وجود ندارد. کمی بعد دوباره تلاش کنید."
+                    )
+                    print(f"AliHapp username availability check failed: {exc}")
+                    return
+                except Exception as exc:
+                    print(f"AliHapp username availability check failed: {exc}")
+                    await message.reply_text(
+                        "⚠️ ارتباط با علی‌هاپ برای بررسی نام کاربری برقرار نشد. کمی بعد دوباره تلاش کنید."
+                    )
+                    return
+
+            if not username:
+                await message.reply_text(
+                    "⚠️ نتوانستیم نام کاربری یکتایی بسازیم. لطفاً یک نام دیگر انتخاب کنید."
+                )
                 return
 
             state["username"] = username
