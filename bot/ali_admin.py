@@ -153,14 +153,6 @@ async def _show_user(client, query, username, *, answer=True):
 
 
 def register(app, config):
-    @app.on_message(filters.private & filters.command("alihapp"), group=-2)
-    async def ali_admin_command(client, message):
-        if not admin(message.from_user.id, config):
-            return
-        states.pop(message.from_user.id, None)
-        await message.reply_text("🛰️ مدیریت علی‌هاپ", reply_markup=_home_keyboard())
-        raise StopPropagation
-
     @app.on_callback_query(filters.regex(r"^ali_admin_home$"))
     async def ali_admin_home(client, query):
         if not admin(query.from_user.id, config):
