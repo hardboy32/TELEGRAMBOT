@@ -9,7 +9,6 @@ from bot.helpers import save_config
 from bot.user_handlers import register as register_users
 from bot.admin_handlers import register as register_admin
 from bot.store_control import register as register_store_control
-from bot.purchase_display import register as register_purchase_display
 from bot.service_management import register as register_service_management
 
 from bot.remote_storage import (
@@ -231,11 +230,6 @@ async def main():
         )
 
         register_store_control(
-            app,
-            config
-        )
-
-        register_purchase_display(
             app,
             config
         )
