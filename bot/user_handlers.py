@@ -172,7 +172,7 @@ def _remember_receipt_target(user_id, order_id):
 
 
 
-async def _finish_wallet_order(client, query, user_id, state, order_type):
+async def _finish_wallet_order(client, query, user_id, state, order_type, config):
     if state.get("wallet_processing"):
         await query.answer("پرداخت شما در حال پردازش است.", show_alert=True)
         return
@@ -1373,7 +1373,7 @@ def register(app, config):
         if not config.get(visibility_key, True) or not config.get(gate_key, True):
             await query.answer("ثبت سفارش از این نوع فعلاً غیرفعال یا بسته است.", show_alert=True)
             return
-        await _finish_wallet_order(client, query, user_id, state, order_type)
+        await _finish_wallet_order(client, query, user_id, state, order_type, config)
 
     @app.on_callback_query(
         filters.regex("^confirm_order$")
@@ -1980,7 +1980,7 @@ def register(app, config):
         if not config.get("renew_enabled", True) or not config.get("renew_open", True):
             await query.answer("تمدید فعلاً غیرفعال یا بسته است.", show_alert=True)
             return
-        await _finish_wallet_order(client, query, user_id, state, "renew")
+        await _finish_wallet_order(client, query, user_id, state, "renew", config)
 
     @app.on_callback_query(
         filters.regex("^confirm_renew$")
