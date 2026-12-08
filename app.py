@@ -254,8 +254,10 @@ async def main():
         # save_config filters private values, ensuring the local config file
         # is scrubbed after any legacy restore/migration.
         if fresh_start:
-            config["_hermes_fresh_start_completed"] = True
-            set_fresh_start_complete(True)
+            # Do not publish the completion marker until clean DB/config
+            # snapshots have both been uploaded successfully.
+            config.pop("_hermes_fresh_start_completed", None)
+            set_fresh_start_complete(False)
 
         save_config(config)
 
@@ -272,6 +274,13 @@ async def main():
                 if not synced:
                     raise RuntimeError(
                         "بکاپ‌های تازه در تلگرام ذخیره نشدند؛ ربات تا تکمیل همگام‌سازی شروع نمی‌شود."
+                    )
+                set_fresh_start_complete(True)
+                marker_synced = await sync_all(force=True)
+                if not marker_synced:
+                    set_fresh_start_complete(False)
+                    raise RuntimeError(
+                        "ذخیره نشانگر تکمیل راه‌اندازی پاک در تلگرام ناموفق بود؛ ربات تا تکمیل بکاپ شروع نمی‌شود."
                     )
                 mark_remote_state_ready()
             with open(fresh_start_marker, "w", encoding="utf-8") as marker_file:
