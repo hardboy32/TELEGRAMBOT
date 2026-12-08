@@ -95,7 +95,7 @@ def _user_keyboard(username, status):
     return InlineKeyboardMarkup(rows)
 
 
-async def _show_user(client, query, username):
+async def _show_user(client, query, username, *, answer=True):
     api = AliHappClient()
     payload = await api.get_user(username)
     user = extract_user_data(payload)
@@ -220,8 +220,8 @@ def register(app, config):
             else:
                 await api.reset_user(username)
                 message = "مصرف سرویس ریست شد."
+            await _show_user(client, query, username, answer=False)
             await query.answer(message, show_alert=True)
-            await _show_user(client, query, username)
         except Exception as exc:
             await query.answer(f"عملیات انجام نشد: {str(exc)[:160]}", show_alert=True)
 
