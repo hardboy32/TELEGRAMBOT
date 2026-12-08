@@ -1779,7 +1779,7 @@ def create_wallet_order(user_id, service_id, service_name, order_type, username,
                   AND (expires_at IS NULL OR expires_at = '' OR expires_at >= ?)
                   AND (max_uses = 0 OR used_count < max_uses)
             """, (str(coupon).upper(), now())).fetchone()
-            if not coupon_row or int(discount_percent) != int(coupon_row["percent"]):
+            if not coupon_row or int(discount_percent) < int(coupon_row["percent"]):
                 raise ValueError("کد تخفیف دیگر معتبر نیست.")
             cur.execute("""
                 UPDATE coupons SET used_count = used_count + 1
