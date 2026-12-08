@@ -987,6 +987,10 @@ def get_active_subscriptions():
               WHERE s2.user_id = s.user_id AND s2.username = s.username
                 AND s2.status = 'active'
           )
+          AND NOT EXISTS (
+              SELECT 1 FROM free_test_claims ft
+              WHERE ft.subscription_id = s.id
+          )
         ORDER BY s.user_id, s.id
     """).fetchall()
     conn.close()
