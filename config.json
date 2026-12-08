@@ -19,7 +19,7 @@
   "account_enabled": true,
   "support_enabled": true,
   "tutorial_enabled": true,
-  "free_test_enabled": false,
+  "free_test_enabled": true,
   "festival_enabled": false,
   "support_username": "@hermes_vpn1"
 }
