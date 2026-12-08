@@ -6,11 +6,15 @@ from bot.database import (
     get_active_subscriptions,
     claim_subscription_alert,
     release_subscription_alert,
+    get_setting,
+    set_setting,
 )
 
 
 _monitor_task = None
+_node_monitor_task = None
 CHECK_INTERVAL_SECONDS = 3600
+NODE_CHECK_INTERVAL_SECONDS = 300
 _BYTES_PER_GB = 1024 ** 3
 TRAFFIC_THRESHOLDS = (20, 10, 5)
 
@@ -169,6 +173,92 @@ async def check_low_volume_once(client, config):
                     await _send_once(client, user_id, sub_id, key, message)
 
 
+def _nodes_from_response(payload):
+    if isinstance(payload, list):
+        return [item for item in payload if isinstance(item, dict)]
+    if isinstance(payload, dict):
+        for key in ("nodes", "items", "results"):
+            if isinstance(payload.get(key), list):
+                return [item for item in payload[key] if isinstance(item, dict)]
+        nested = payload.get("data")
+        if isinstance(nested, (dict, list)):
+            return _nodes_from_response(nested)
+    return []
+
+
+async def check_nodes_once(client, config):
+    """Notify admins when a known panel node changes between healthy and down."""
+    if not config.get("node_monitor_enabled", True):
+        return
+    api = AliHappClient()
+    try:
+        nodes = _nodes_from_response(await api.nodes())
+    except Exception as exc:
+        # Some AliHapp builds/API keys do not expose node inventory. Do not
+        # report this as an outage of the actual VPN nodes.
+        print(f"AliHapp node inventory is unavailable; node alerts skipped: {exc}")
+        return
+    if not nodes:
+        return
+
+    admin_ids = config.get("admin_ids") or []
+    healthy_states = {"connected", "online", "active", "running", "healthy"}
+    for node in nodes:
+        node_id = node.get("id")
+        if node_id is None:
+            continue
+        details = node
+        try:
+            payload = await api.get_node(node_id)
+            if isinstance(payload, dict):
+                details = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+        except Exception as exc:
+            print(f"AliHapp node detail unavailable for {node_id}: {exc}")
+        status = str(details.get("status") or node.get("status") or "").strip().lower()
+        if not status:
+            continue
+        current = "up" if status in healthy_states else "down"
+        key = f"ali_node_health_{node_id}"
+        previous = get_setting(key)
+        if previous == current:
+            continue
+        name = details.get("name") or node.get("name") or f"Node {node_id}"
+        if current == "down":
+            message = (
+                "🚨 هشدار وضعیت سرور VPN\\n\\n"
+                f"🌐 سرور: {name}\\n"
+                f"📡 وضعیت گزارش‌شده: {status}\\n"
+                "لطفاً پنل علی‌هاپ و اتصال نود را بررسی کنید."
+            )
+        else:
+            message = (
+                "✅ اتصال سرور VPN دوباره برقرار شد.\\n\\n"
+                f"🌐 سرور: {name}\\n"
+                f"📡 وضعیت: {status}"
+            )
+        delivered = False
+        for admin_id in admin_ids:
+            try:
+                await client.send_message(int(admin_id), message)
+                delivered = True
+            except Exception as exc:
+                print(f"Node status notification failed for admin {admin_id}: {exc}")
+        if delivered or not admin_ids:
+            set_setting(key, current)
+
+
+async def _node_monitor_loop(client, config):
+    try:
+        while True:
+            try:
+                await check_nodes_once(client, config)
+            except Exception as exc:
+                print(f"Hermes node monitor failed: {exc}")
+            await asyncio.sleep(NODE_CHECK_INTERVAL_SECONDS)
+    except asyncio.CancelledError:
+        raise
+
+
 async def _monitor_loop(client, config):
     try:
         while True:
@@ -185,18 +275,27 @@ async def _monitor_loop(client, config):
 
 
 def start_hermes_monitor(client, config):
-    global _monitor_task
+    global _monitor_task, _node_monitor_task
     if not config.get("hermes_check_enabled", False):
         print("Hermes monitor is disabled by configuration.")
         return
     if _monitor_task and not _monitor_task.done():
         return
     _monitor_task = asyncio.create_task(_monitor_loop(client, config))
-    print("Hermes subscription monitor started (hourly traffic and expiry checks).")
+    if config.get("node_monitor_enabled", True) and (_node_monitor_task is None or _node_monitor_task.done()):
+        _node_monitor_task = asyncio.create_task(_node_monitor_loop(client, config))
+    print("Hermes subscription monitor started (hourly traffic/expiry and 5-minute node checks).")
 
 
 async def stop_hermes_monitor():
-    global _monitor_task
+    global _monitor_task, _node_monitor_task
+    if _node_monitor_task:
+        _node_monitor_task.cancel()
+        try:
+            await _node_monitor_task
+        except asyncio.CancelledError:
+            pass
+    _node_monitor_task = None
     if _monitor_task:
         _monitor_task.cancel()
         try:
