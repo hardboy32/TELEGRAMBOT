@@ -44,6 +44,7 @@ from bot.database import (
     create_coupon,
     get_pending_rewards,
     mark_reward_applied,
+    get_referral_count,
     get_users_page,
     get_user,
     get_user_orders,
