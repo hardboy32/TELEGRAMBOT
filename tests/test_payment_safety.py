@@ -70,6 +70,12 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertTrue(result["completed"])
         self.assertEqual(database.get_wallet_balance(100), 550000)
 
+    def test_approving_card_order_does_not_grant_wallet_topup_bonus(self):
+        order_id = self._order()
+        self.assertTrue(database.set_receipt(order_id, "card-receipt"))
+        self.assertTrue(database.approve_order(order_id))
+        self.assertEqual(database.get_wallet_balance(100), 0)
+
     def test_multiple_pending_orders_are_independent(self):
         first = self._order()
         second = self._order()
