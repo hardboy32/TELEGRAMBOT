@@ -1551,32 +1551,20 @@ def register(app, config):
             )
             return
 
-        text = (
-            "📦 اطلاعات اشتراک\n\n"
-            f"📦 سرویس: {sub['service_name']}\n"
-            f"👤 نام کاربری: {sub['username']}\n"
-            f"🔵 وضعیت: {sub['status']}\n"
-        )
-
-        if sub["subscription_url"]:
-            text += (
-                f"\n🔗 لینک اشتراک:\n"
-                f"{sub['subscription_url']}\n"
+        text, live_url, live_error = await _live_subscription_details(sub)
+        if live_error:
+            text = (
+                '📦 اطلاعات اشتراک\n\n'
+                f"📦 سرویس: {html.escape(str(sub.get('service_name') or 'VPN'))}\n"
+                f"👤 نام کاربری: <code>{html.escape(str(sub.get('username') or ''))}</code>\n"
+                f"⚠️ دریافت وضعیت از علی‌هاپ ناموفق بود: {html.escape(live_error)}"
             )
-
-        if sub["config_text"]:
-            text += (
-                f"\n⚙️ کانفیگ:\n"
-                f"{sub['config_text']}\n"
-            )
-
-        await query.message.reply_text(
-            text,
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🗑 حذف اشتراک من", callback_data=f"user_delete_sub_{sub_id}")]
-            ])
-        )
-
+        url = live_url or sub.get('subscription_url')
+        buttons = []
+        if url:
+            buttons.append([InlineKeyboardButton('🔗 باز کردن لینک اشتراک', url=url)])
+        buttons.append([InlineKeyboardButton('🗑 حذف از فهرست ربات', callback_data=f"user_delete_sub_{sub_id}")])
+        await query.message.reply_text(text, reply_markup=InlineKeyboardMarkup(buttons), parse_mode=enums.ParseMode.HTML)
         await query.answer()
 
     @app.on_callback_query(
