@@ -826,17 +826,7 @@ def approve_order(order_id, created_by=None):
         """, (order["user_id"], settlement,
               "تسویه مانده حساب در سفارش #" + str(order_id), now(), created_by))
 
-    # Reward only the amount actually due on this externally paid order.
-    paid_amount = max(0, int(order.get("expected_total") or order.get("final_price") or 0))
-    bonus_percent = max(0, min(100, int(_setting_value(cur, "wallet_bonus_percent", 10))))
-    bonus = paid_amount * bonus_percent // 100
-    if bonus:
-        cur.execute("""
-            INSERT OR IGNORE INTO wallet_transactions
-            (user_id, amount, transaction_type, description, reference_type, reference_id, created_at, created_by)
-            VALUES (?, ?, 'bonus', ?, 'order', ?, ?, ?)
-        """, (order["user_id"], bonus,
-              f"هدیه {bonus_percent}٪ خرید سفارش #{order_id}", order_id, now(), created_by))
+    # Wallet bonuses are granted only by wallet top-up invoices, not VPN orders.
 
     # Any unused credit/debt becomes available to the remaining pending orders.
     _rebalance_pending_order_balances(cur, order["user_id"])
