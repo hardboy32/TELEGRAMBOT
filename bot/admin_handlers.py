@@ -1080,13 +1080,13 @@ def register(app, config):
             try:
                 volume = int(text)
 
-                if volume <= 0:
+                if volume < 10:
                     raise ValueError
 
             except ValueError:
 
                 await message.reply_text(
-                    "❌ حجم باید یک عدد مثبت باشد."
+                    "❌ حداقل حجم بسته باید ۱۰ گیگابایت باشد."
                 )
 
                 raise StopPropagation
@@ -1627,10 +1627,10 @@ def register(app, config):
 
                 raise StopPropagation
 
-            if volume <= 0:
+            if volume < 10:
 
                 await message.reply_text(
-                    "❌ حجم باید بزرگ‌تر از صفر باشد."
+                    "❌ حداقل حجم بسته باید ۱۰ گیگابایت باشد."
                 )
 
                 raise StopPropagation
