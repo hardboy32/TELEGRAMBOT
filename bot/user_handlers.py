@@ -183,6 +183,22 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
         user_states[user_id] = state
         await query.answer("پرداخت کیف پول تا زمان فعال بودن اتصال علی‌هاپ در دسترس نیست.", show_alert=True)
         return
+    if order_type == "renew":
+        try:
+            remote_payload = await AliHappClient().get_user(str(state.get("username") or "").strip())
+            remote_user = _api_user_data(remote_payload)
+            if not remote_user or not remote_user.get("username"):
+                raise AliHappError("اکانت در علی‌هاپ پیدا نشد.")
+        except Exception as exc:
+            state.pop("wallet_processing", None)
+            user_states[user_id] = state
+            await query.answer(
+                "این اشتراک در علی‌هاپ وجود ندارد یا وضعیت آن قابل تأیید نیست؛ هیچ مبلغی از کیف پول کسر نشد.",
+                show_alert=True
+            )
+            print(f"AliHapp wallet renewal pre-check failed for {user_id}: {exc}")
+            return
+
     service = (
         {"id": None, "name": state.get("service_name"), "volume_gb": int(state.get("volume_gb") or 0),
          "price": int(state.get("total_price") or 0)}
@@ -1884,6 +1900,31 @@ def register(app, config):
                 "❌ اشتراک پیدا نشد.",
                 show_alert=True
             )
+            return
+
+        # Legacy-provider subscriptions are not renewable through AliHapp.
+        # Confirm that the exact username still exists in AliHapp before
+        # showing either card or wallet renewal options.
+        alihapp = AliHappClient()
+        if not alihapp.configured:
+            await query.answer("اتصال علی‌هاپ در دسترس نیست؛ تمدید ممکن نیست.", show_alert=True)
+            return
+        try:
+            remote_payload = await alihapp.get_user(str(sub.get("username") or "").strip())
+            remote_user = _api_user_data(remote_payload)
+            if not remote_user or not remote_user.get("username"):
+                await query.answer("این اشتراک در علی‌هاپ پیدا نشد و قابل تمدید نیست.", show_alert=True)
+                return
+        except AliHappError as exc:
+            message = str(exc).lower()
+            if "404" in message or "not found" in message:
+                await query.answer("این اشتراک متعلق به سرویس قبلی است یا در علی‌هاپ وجود ندارد؛ تمدید آن ممکن نیست.", show_alert=True)
+            else:
+                await query.answer("وضعیت اشتراک در علی‌هاپ مشخص نشد؛ لطفاً بعداً دوباره تلاش کنید.", show_alert=True)
+            return
+        except Exception as exc:
+            print(f"AliHapp renewal pre-check failed: {exc}")
+            await query.answer("ارتباط با علی‌هاپ برقرار نشد؛ تمدید فعلاً ممکن نیست.", show_alert=True)
             return
 
         service_name = sub["service_name"]
