@@ -2004,7 +2004,7 @@ def register(app, config):
 
         # When AliHapp is configured, provision the VPN user directly.
         # All provisioning must go through AliHapp; no legacy manual fallback.
-        سرویس = AliHappClient()
+        alihapp = AliHappClient()
         if سرویس.configured:
             try:
                 service = get_service(order.get("service_id")) if order.get("service_id") else None
@@ -3026,7 +3026,7 @@ def register(app, config):
 
             username = str(order.get("username") or "").strip()
             if order.get("status") == "approved" and username:
-                سرویس = AliHappClient()
+                alihapp = AliHappClient()
                 if not سرویس.configured:
                     await query.answer(
                         "برای حذف امن این سفارش، ابتدا اتصال سرویس را فعال کنید.",
