@@ -64,56 +64,15 @@ class AliHappClient:
     async def users(self):
         return await self.request("GET", "/users")
 
-    async def resolve_groups(self):
-        """Resolve all required locations for Hermes multi-location products."""
-        countries = {
-            "Germany": ("germany", "deutschland", "آلمان", "جرمنی"),
-            "Netherlands": ("netherlands", "holland", "nederland", "هلند"),
-            "Turkey": ("turkey", "türkiye", "turkiye", "ترکیه", "تورکیه"),
-        }
-
-        result = await self.groups()
-        groups = result.get("groups", []) if isinstance(result, dict) else []
-        if not isinstance(groups, list):
-            raise AliHappError("ساختار فهرست گروه‌های علی‌هاپ معتبر نیست.")
-
-        selected_ids = []
-        selected_names = []
-        for country, aliases in countries.items():
-            matches = [
-                group for group in groups
-                if isinstance(group, dict)
-                and any(
-                    alias.casefold() in str(group.get("name", "")).casefold()
-                    for alias in aliases
-                )
-            ]
-            if len(matches) != 1:
-                raise AliHappError(
-                    f"برای لوکیشن {country} باید دقیقاً یک گروه در علی‌هاپ وجود داشته باشد؛ "
-                    f"تعداد گروه‌های منطبق: {len(matches)}."
-                )
-            try:
-                selected_ids.append(int(matches[0]["id"]))
-            except (KeyError, TypeError, ValueError):
-                raise AliHappError(f"شناسه گروه لوکیشن {country} معتبر نیست.")
-            selected_names.append(str(matches[0].get("name") or country))
-
-        return selected_ids, selected_names
-
     async def get_user(self, username):
         return await self.request("GET", f"/user/{quote(str(username), safe='')}")
 
-    async def create_user(self, username, volume_gb, group_ids, expire=None, note=None):
-        # Every Hermes product is multi-location: attach all configured locations.
-        # PasarGuard data_limit is expressed in bytes.
-        normalized_group_ids = sorted({int(group_id) for group_id in group_ids})
-        if not normalized_group_ids:
-            raise AliHappError("هیچ گروه لوکیشنی برای ساخت کاربر انتخاب نشده است.")
+    async def create_user(self, username, volume_gb, expire=None, note=None):
+        # Let AliHapp/PasarGuard apply its own default location configuration.
+        # Hermes only creates the account and sets its traffic quota.
         payload = {
             "username": str(username),
             "data_limit": int(volume_gb) * 1024 ** 3,
-            "group_ids": normalized_group_ids,
         }
         if expire is not None:
             payload["expire"] = int(expire)
