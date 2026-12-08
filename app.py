@@ -15,6 +15,8 @@ from bot.service_management import register as register_service_management
 from bot.remote_storage import (
     stop_storage,
     restore_from_remote,
+    remote_fresh_start_completed,
+    set_fresh_start_complete,
     database_is_usable,
     storage_enabled,
     start_file_watcher,
@@ -111,31 +113,12 @@ async def main():
     storage_started = False
     restored = False
     fresh_start_marker = "data/.hermes_fresh_start_completed"
-    fresh_start_requested = os.getenv("HERMES_FRESH_START", "").strip().lower() in {
-        "1", "true", "yes", "on"
-    }
-    fresh_start = fresh_start_requested and not os.path.isfile(fresh_start_marker)
+    fresh_start = False
 
     try:
 
         # Remove only known disposable temp files; never touch the live database.
         cleanup_temporary_files(force=True)
-
-        if fresh_start:
-            # Start from the committed defaults and discard only the local
-            # Hermes database. AliHapp accounts are remote and are not touched.
-            os.makedirs("data", exist_ok=True)
-            shutil.copyfile("config.defaults.json", "config.json")
-            for path in (
-                "data/cafe_hermes.db",
-                "data/cafe_hermes.db-wal",
-                "data/cafe_hermes.db-shm",
-            ):
-                try:
-                    os.remove(path)
-                except FileNotFoundError:
-                    pass
-            print("Fresh Hermes setup requested: local settings and database reset.")
 
         print(
             "Starting Cafe Hermes Bot..."
@@ -169,17 +152,42 @@ async def main():
             app
         )
 
+        # Detect the one-time reset from the Telegram-pinned config snapshot.
+        # This also survives hosts that replace the container filesystem.
+        remote_setup_done = False
         if storage_started:
+            try:
+                remote_setup_done = await remote_fresh_start_completed()
+            except Exception as e:
+                raise RuntimeError(
+                    f"امکان بررسی وضعیت راه‌اندازی قبلی از کانال بکاپ وجود ندارد: {e}"
+                )
 
-            print(
-                "Checking Remote Storage..."
-            )
+        local_setup_done = os.path.isfile(fresh_start_marker)
+        fresh_start = not local_setup_done and not remote_setup_done
 
+        if fresh_start:
+            # Start clean once, without restoring the previous Telegram backups.
+            # AliHapp accounts are remote and are intentionally untouched.
+            os.makedirs("data", exist_ok=True)
+            shutil.copyfile("config.defaults.json", "config.json")
+            for path in (
+                "data/cafe_hermes.db",
+                "data/cafe_hermes.db-wal",
+                "data/cafe_hermes.db-shm",
+            ):
+                try:
+                    os.remove(path)
+                except FileNotFoundError:
+                    pass
+            print("Automatic first setup: old local DB/config and remote restore skipped.")
+
+        if storage_started:
+            print("Checking Remote Storage...")
             if fresh_start:
-                print("Fresh Hermes setup: skipping all old Telegram backup restores.")
+                print("Automatic first setup: skipping old Telegram backup restore.")
             else:
                 restored = await restore_from_remote()
-
                 if restored:
                     mark_remote_state_ready()
 
@@ -243,6 +251,10 @@ async def main():
 
         # save_config filters private values, ensuring the local config file
         # is scrubbed after any legacy restore/migration.
+        if fresh_start:
+            config["_hermes_fresh_start_completed"] = True
+            set_fresh_start_complete(True)
+
         save_config(config)
 
         # In fresh-start mode, replace the pinned Telegram snapshots with the
@@ -263,6 +275,10 @@ async def main():
             with open(fresh_start_marker, "w", encoding="utf-8") as marker_file:
                 marker_file.write("completed\\n")
             print("Fresh Hermes setup completed; old Telegram snapshots have been replaced.")
+        elif remote_setup_done and not local_setup_done:
+            os.makedirs("data", exist_ok=True)
+            with open(fresh_start_marker, "w", encoding="utf-8") as marker_file:
+                marker_file.write("completed\\n")
 
         print(
             "Registering bot handlers..."
