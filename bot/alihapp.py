@@ -13,6 +13,39 @@ class AliHappError(RuntimeError):
     pass
 
 
+def extract_user_data(payload):
+    """Unwrap common AliHapp/PasarGuard API response envelopes."""
+    current = payload
+    for _ in range(4):
+        if not isinstance(current, dict):
+            return {}
+        nested = None
+        for key in ("user", "data", "result"):
+            value = current.get(key)
+            if isinstance(value, dict):
+                nested = value
+                break
+        if nested is None:
+            return current
+        current = nested
+    return current if isinstance(current, dict) else {}
+
+
+def extract_subscription_url(payload):
+    """Return a subscription URL from common API response shapes."""
+    data = extract_user_data(payload)
+    for key in ("subscription_url", "subscription_link", "subscription", "links"):
+        value = data.get(key)
+        if isinstance(value, str) and value.strip().startswith(("https://", "http://")):
+            return value.strip()
+        if isinstance(value, dict):
+            for nested_key in ("subscription_url", "subscription_link", "url"):
+                nested = value.get(nested_key)
+                if isinstance(nested, str) and nested.strip().startswith(("https://", "http://")):
+                    return nested.strip()
+    return ""
+
+
 class AliHappClient:
     def __init__(self, base_url=None, api_key=None, timeout=20):
         self.base_url = (
@@ -110,19 +143,12 @@ class AliHappClient:
             )
         # Increase the existing cap, preserving any unused traffic.
         new_limit = current_limit + int(add_volume_gb) * 1024 ** 3
+        # Renewals must also reactivate an account that AliHapp marked
+        # disabled after expiry; otherwise added traffic can remain unusable.
         updated = await self.update_user(
-            username, data_limit_bytes=new_limit
+            username, data_limit_bytes=new_limit, status="active"
         )
-        updated_data = updated.get("user", updated) if isinstance(updated, dict) else {}
-        subscription_url = (
-            updated_data.get("subscription_url")
-            or updated_data.get("subscription_link")
-            or updated_data.get("subscription")
-            or user_data.get("subscription_url")
-            or user_data.get("subscription_link")
-            or user_data.get("subscription")
-            or ""
-        )
+        subscription_url = extract_subscription_url(updated) or extract_subscription_url(current)
         return updated, subscription_url
 
     async def reset_user(self, username):
