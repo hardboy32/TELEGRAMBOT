@@ -1334,6 +1334,11 @@ def register(app, config):
             await query.answer("سفارش منقضی شده است.", show_alert=True)
             return
         order_type = state.get("order_type", "buy")
+        visibility_key = "renew_enabled" if order_type == "renew" else "buy_enabled"
+        gate_key = "renew_open" if order_type == "renew" else "purchase_open"
+        if not config.get(visibility_key, True) or not config.get(gate_key, True):
+            await query.answer("ثبت سفارش از این نوع فعلاً غیرفعال یا بسته است.", show_alert=True)
+            return
         await _finish_wallet_order(client, query, user_id, state, order_type)
 
     @app.on_callback_query(
@@ -1910,6 +1915,9 @@ def register(app, config):
         state = user_states.get(user_id)
         if not state or state.get("step") != "renew_confirm":
             await query.answer("درخواست تمدید منقضی شده است.", show_alert=True)
+            return
+        if not config.get("renew_enabled", True) or not config.get("renew_open", True):
+            await query.answer("تمدید فعلاً غیرفعال یا بسته است.", show_alert=True)
             return
         await _finish_wallet_order(client, query, user_id, state, "renew")
 
