@@ -716,7 +716,7 @@ async def _create_or_replace_channel_state(
         f"Backup time: {stamp}"
     )
     if marker == CONFIG_STATE_MARKER and _fresh_start_complete:
-        caption += f"\\n{FRESH_START_STATE_MARKER}"
+        caption += f"\n{FRESH_START_STATE_MARKER}"
 
     if message_id:
         # Never fall back to sending a new post if editing fails: the previous
