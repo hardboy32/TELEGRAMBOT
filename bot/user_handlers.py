@@ -261,13 +261,36 @@ async def _finish_wallet_order(client, query, user_id, state, order_type):
         except Exception as notify_error:
             print(f"Wallet order notification failed #{order_id}: {notify_error}")
     except Exception as exc:
-        print(f"Wallet order provisioning failed #{order_id}: {exc}")
-        refund_wallet_order(order_id, f"بازگشت وجه سفارش ناموفق: {str(exc)[:180]}")
+        # A timeout/error can happen after AliHapp has already created the
+        # account or added traffic. Never auto-refund an ambiguous API result:
+        # that could leave an active service with the money returned.
+        print(f"Wallet order provisioning needs review #{order_id}: {exc}")
         await client.send_message(
             user_id,
-            "❌ ساخت سرویس انجام نشد و مبلغ پرداختی به کیف پول شما برگشت داده شد.\n"
-            f"💰 موجودی فعلی: {format_price(get_wallet_balance(user_id))} تومان"
+            "⚠️ پرداخت کیف پول ثبت شده، اما دریافت نتیجه نهایی از علی‌هاپ ناموفق بود.\n"
+            f"🧾 سفارش: #{order_id}\n"
+            "برای جلوگیری از شارژ یا ساخت تکراری، لطفاً دوباره سفارش ندهید؛ "
+            "مدیریت وضعیت سرویس را بررسی می‌کند."
         )
+        for admin_id in config.get("admin_ids", []):
+            try:
+                await client.send_message(
+                    int(admin_id),
+                    "⚠️ بررسی دستی سفارش کیف پول لازم است.\n"
+                    f"🧾 سفارش: #{order_id}\n"
+                    f"👤 کاربر: <code>{user_id}</code>\n"
+                    f"🔑 نام کاربری: <code>{html.escape(str(order.get('username') or ''))}</code>\n"
+                    "قبل از تلاش مجدد، وجود کاربر/افزایش حجم را در پنل علی‌هاپ بررسی کنید.",
+                    parse_mode=enums.ParseMode.HTML,
+                    reply_markup=InlineKeyboardMarkup([[
+                        InlineKeyboardButton(
+                            "⚙️ بررسی سفارش در ربات",
+                            callback_data=f"admin_config_{order_id}"
+                        )
+                    ]])
+                )
+            except Exception as notify_error:
+                print(f"Wallet provisioning admin alert failed: {notify_error}")
     user_states.pop(user_id, None)
 
 
@@ -1382,11 +1405,18 @@ def register(app, config):
             )
             return
 
-        service = get_service(
-            state["service_id"]
+        service = (
+            {
+                "id": None,
+                "name": state.get("service_name"),
+                "volume_gb": int(state.get("volume_gb") or 0),
+                "price": int(state.get("total_price") or 0),
+            }
+            if state.get("volume_gb")
+            else get_service(state.get("service_id"))
         )
 
-        if not service or not service.get("active"):
+        if not service or (service.get("id") and not service.get("active")):
             await query.answer(
                 "❌ سرویس پیدا نشد یا غیرفعال شده است.",
                 show_alert=True
@@ -1867,22 +1897,42 @@ def register(app, config):
             ),
             None
         )
+        custom_volume = None
+        if not service:
+            previous_order = get_order(sub.get("order_id")) if sub.get("order_id") else None
+            previous_volume = int((previous_order or {}).get("volume_gb") or 0)
+            if previous_volume >= 10:
+                unit_price = int(get_setting("price_per_gb", "7000") or 7000)
+                custom_volume = previous_volume
+                service = {
+                    "id": None,
+                    "name": f"حجم دلخواه {custom_volume}GB",
+                    "volume_gb": custom_volume,
+                    "price": custom_volume * unit_price,
+                }
 
         if not service:
             await query.answer(
-                "❌ سرویس مربوطه دیگر فعال نیست.",
+                "❌ بسته قبلی دیگر فعال نیست و حجم آن برای تمدید قابل تشخیص نیست.",
                 show_alert=True
             )
             return
 
         partner_discount = 15 if is_partner(query.from_user.id) else 0
-        user_states[query.from_user.id] = {
+        state = {
             "step": "renew_confirm",
             "subscription_id": sub_id,
-            "service_id": service["id"],
+            "service_id": service.get("id"),
             "username": sub["username"],
             "discount": partner_discount
         }
+        if custom_volume:
+            state.update({
+                "volume_gb": custom_volume,
+                "service_name": service["name"],
+                "total_price": service["price"],
+            })
+        user_states[query.from_user.id] = state
 
         await query.message.reply_text(
             "🔄 تمدید اشتراک\n\n"
@@ -1977,7 +2027,8 @@ def register(app, config):
             original_price=service["price"],
             discount_percent=discount,
             final_price=renew_price,
-            coupon=None
+            coupon=None,
+            volume_gb=state.get("volume_gb") or service.get("volume_gb")
         )
 
         user_states[user_id] = {
