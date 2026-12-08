@@ -21,5 +21,6 @@
   "tutorial_enabled": true,
   "free_test_enabled": false,
   "festival_enabled": false,
-  "support_username": "@hermes_vpn1"
+  "support_username": "@hermes_vpn1",
+  "expiry_notification_enabled": true
 }
