@@ -167,6 +167,25 @@ def init_db():
     """)
 
     cur.execute("""
+        CREATE TABLE IF NOT EXISTS wallet_transactions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            amount INTEGER NOT NULL,
+            transaction_type TEXT NOT NULL,
+            description TEXT NOT NULL,
+            reference_type TEXT,
+            reference_id INTEGER,
+            created_at TEXT NOT NULL,
+            created_by INTEGER
+        )
+    """)
+    cur.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_reference_once
+        ON wallet_transactions(reference_type, reference_id, transaction_type)
+        WHERE reference_type IS NOT NULL AND reference_id IS NOT NULL
+    """)
+
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS invoices (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER NOT NULL,
@@ -765,6 +784,19 @@ def approve_order(order_id, created_by=None):
             VALUES (?, ?, ?, ?, ?)
         """, (order["user_id"], settlement,
               "تسویه مانده حساب در سفارش #" + str(order_id), now(), created_by))
+
+    # Reward only the amount actually due on this externally paid order.
+    paid_amount = max(0, int(order.get("expected_total") or order.get("final_price") or 0))
+    bonus_percent = max(0, min(100, int(_setting_value(cur, "wallet_bonus_percent", 10))))
+    bonus = paid_amount * bonus_percent // 100
+    if bonus:
+        cur.execute("""
+            INSERT OR IGNORE INTO wallet_transactions
+            (user_id, amount, transaction_type, description, reference_type, reference_id, created_at, created_by)
+            VALUES (?, ?, 'bonus', ?, 'order', ?, ?, ?)
+        """, (order["user_id"], bonus,
+              f"هدیه {bonus_percent}٪ خرید سفارش #{order_id}", order_id, now(), created_by))
+
     # Any unused credit/debt becomes available to the remaining pending orders.
     _rebalance_pending_order_balances(cur, order["user_id"])
     conn.commit()
@@ -1652,6 +1684,60 @@ def reset_user_info(user_id):
 
 # Customer ledger: positive balance means customer owes money; negative means
 # the customer has credit. Every movement is immutable and timestamped.
+def _setting_value(cur, key, default):
+    row = cur.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def get_wallet_balance(user_id):
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT COALESCE(SUM(amount), 0) AS balance FROM wallet_transactions WHERE user_id = ?",
+        (user_id,)
+    ).fetchone()
+    conn.close()
+    return int(row["balance"] or 0)
+
+
+def get_wallet_transactions(user_id, limit=30):
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT * FROM wallet_transactions WHERE user_id = ? ORDER BY id DESC LIMIT ?",
+        (user_id, int(limit))
+    ).fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
+
+
+def create_wallet_topup_invoice(user_id, amount):
+    amount = int(amount)
+    if amount <= 0:
+        raise ValueError("مبلغ شارژ باید بیشتر از صفر باشد.")
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("BEGIN IMMEDIATE")
+    pending = cur.execute("""
+        SELECT id FROM invoices
+        WHERE user_id = ? AND status = 'pending' AND approval_required = 1
+        LIMIT 1
+    """, (user_id,)).fetchone()
+    if pending:
+        conn.rollback()
+        conn.close()
+        raise ValueError("یک پرداخت در انتظار بررسی دارید؛ ابتدا همان پرداخت را تکمیل کنید.")
+    cur.execute("""
+        INSERT INTO invoices
+        (user_id, title, description, base_amount, balance_before, total_amount,
+         status, created_at, approval_required, paid_amount, invoice_type)
+        VALUES (?, 'شارژ کیف پول', 'شارژ کیف پول به‌همراه هدیه وفاداری', ?, 0, ?,
+                'pending', ?, 1, 0, 'wallet_topup')
+    """, (user_id, amount, amount, now()))
+    invoice_id = cur.lastrowid
+    conn.commit()
+    conn.close()
+    return invoice_id
+
+
 def get_customer_balance(user_id):
     conn = get_connection()
     row = conn.execute(
@@ -1833,6 +1919,27 @@ def mark_invoice_paid(invoice_id, created_by=None, paid_amount=None):
         conn.rollback()
         conn.close()
         return False
+    if invoice.get("invoice_type") == "wallet_topup":
+        topup_amount = int(invoice.get("base_amount") or amount)
+        bonus_percent = max(0, min(100, int(_setting_value(cur, "wallet_bonus_percent", 10))))
+        bonus = topup_amount * bonus_percent // 100
+        cur.execute("""
+            INSERT OR IGNORE INTO wallet_transactions
+            (user_id, amount, transaction_type, description, reference_type, reference_id, created_at, created_by)
+            VALUES (?, ?, 'topup', ?, 'invoice', ?, ?, ?)
+        """, (invoice["user_id"], topup_amount,
+              f"شارژ کیف پول از فاکتور #{invoice_id}", invoice_id, now(), created_by))
+        if bonus:
+            cur.execute("""
+                INSERT OR IGNORE INTO wallet_transactions
+                (user_id, amount, transaction_type, description, reference_type, reference_id, created_at, created_by)
+                VALUES (?, ?, 'bonus', ?, 'invoice', ?, ?, ?)
+            """, (invoice["user_id"], bonus,
+                  f"هدیه {bonus_percent}٪ شارژ کیف پول #{invoice_id}", invoice_id, now(), created_by))
+        conn.commit()
+        conn.close()
+        return True
+
     old_balance = int(invoice["balance_before"] or 0)
     current_row = cur.execute(
         "SELECT COALESCE(SUM(amount), 0) AS balance FROM customer_ledger WHERE user_id = ?",
