@@ -70,7 +70,8 @@ from bot.database import (
     mark_invoice_paid,
     record_invoice_partial_payment,
     set_setting,
-    get_setting
+    get_setting,
+    get_wallet_balance
 )
 
 
@@ -1939,11 +1940,16 @@ def register(app, config):
             await query.answer("این سفارش قبلاً بررسی شده است.", show_alert=True)
             return
 
+        paid_amount = max(0, int(order.get("expected_total") or order.get("final_price") or 0))
+        bonus_percent = max(0, min(100, int(get_setting("wallet_bonus_percent", "10") or 10)))
+        bonus = paid_amount * bonus_percent // 100
         try:
             await client.send_message(
                 order["user_id"],
                 "✅ پرداخت شما تأیید شد.\n\n"
-                f"🧾 سفارش: #{order_id}\n\n"
+                f"🧾 سفارش: #{order_id}\n"
+                + (f"🎁 هدیه {bonus_percent}٪: {format_price(bonus)} تومان به کیف پول شما اضافه شد.\n"
+                   f"💰 موجودی کیف پول: {format_price(get_wallet_balance(order['user_id']))} تومان\n\n" if bonus else "\n")
                 + ("⏳ در حال ساخت خودکار اکانت VPN و آماده‌سازی لینک اشتراک هستیم." if AliHappClient().configured
                    else "⏳ سفارش تأیید شد؛ ادمین کانفیگ یا لینک اشتراک را ثبت می‌کند.")
             )
@@ -2871,8 +2877,20 @@ def register(app, config):
         if not mark_invoice_paid(invoice_id, created_by=query.from_user.id):
             await query.answer("این فاکتور قبلاً بررسی شده.", show_alert=True)
             return
+        if invoice.get("invoice_type") == "wallet_topup":
+            amount = int(invoice.get("base_amount") or 0)
+            percent = max(0, min(100, int(get_setting("wallet_bonus_percent", "10") or 10)))
+            bonus = amount * percent // 100
+            message_text = (
+                f"✅ شارژ کیف پول شما تأیید شد.\n"
+                f"💵 مبلغ شارژ: {format_price(amount)} تومان\n"
+                f"🎁 هدیه {percent}٪: {format_price(bonus)} تومان\n"
+                f"💰 موجودی جدید: {format_price(get_wallet_balance(invoice['user_id']))} تومان"
+            )
+        else:
+            message_text = f"✅ پرداخت فاکتور #{invoice_id} تأیید شد."
         try:
-            await client.send_message(invoice["user_id"], f"✅ پرداخت فاکتور #{invoice_id} تأیید شد.")
+            await client.send_message(invoice["user_id"], message_text)
         except Exception as e:
             print(f"Invoice approval notification error: {e}")
         await query.message.reply_text(f"✅ پرداخت فاکتور #{invoice_id} تأیید شد.")
@@ -2907,7 +2925,8 @@ def register(app, config):
             f"📅 عضویت: {user.get('joined_at') or '—'}\n"
             f"👥 دعوت موفق: {ref_count}\n"
             f"🧾 تعداد سفارش: {len(orders)}\n"
-            f"📦 تعداد اشتراک: {len(subs)}"
+            f"📦 تعداد اشتراک: {len(subs)}\n"
+            f"💰 موجودی کیف پول: {format_price(get_wallet_balance(target_id))} تومان"
         )
 
         await query.message.edit_text(
