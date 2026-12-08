@@ -455,26 +455,21 @@ def register(app, config):
         if text == "📊 وضعیت اشتراک":
 
             subscriptions = get_user_subscriptions(user_id)
-
             if not subscriptions:
-                await message.reply_text(
-                    "📊 اشتراک فعالی ندارید."
-                )
+                await message.reply_text("📊 اشتراک فعالی ندارید.")
                 return
-
-            lines = ["📊 وضعیت اشتراک‌ها:\n"]
-
+            if not AliHappClient().configured:
+                await message.reply_text("⛔ اتصال علی‌هاپ تنظیم نشده است؛ وضعیت لحظه‌ای در دسترس نیست.", reply_markup=_menu(config, user_id))
+                return
+            await message.reply_text("⏳ در حال دریافت وضعیت سرویس‌ها از علی‌هاپ...")
             for sub in subscriptions:
-                lines.append(
-                    f"📦 {sub['service_name']}\n"
-                    f"👤 {sub['username']}\n"
-                    f"🔵 وضعیت: {sub['status']}\n"
-                )
-
-            await message.reply_text(
-                "\n".join(lines)
-            )
-
+                details, url, error = await _live_subscription_details(sub)
+                if error:
+                    body = f"📦 {html.escape(str(sub.get('service_name') or 'VPN'))}\n👤 <code>{html.escape(str(sub.get('username') or ''))}</code>\n❌ دریافت اطلاعات ناموفق بود: {html.escape(error)}"
+                else:
+                    body = details
+                buttons = [[InlineKeyboardButton("🔗 باز کردن لینک اشتراک", url=url)]] if url else []
+                await message.reply_text(body, parse_mode=enums.ParseMode.HTML, reply_markup=InlineKeyboardMarkup(buttons) if buttons else None)
             return
 
         if text == "👥 دعوت دوستان":
