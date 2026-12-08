@@ -2113,28 +2113,27 @@ def register(app, config):
                 if volume_gb <= 0 or not username:
                     raise AliHappError("حجم سرویس یا نام کاربری سفارش معتبر نیست.")
 
-                group_id, group_name = await alihapp.resolve_group(order.get("service_name"))
-                try:
+                if str(order.get("order_type") or "buy").lower() == "renew":
+                    api_user, subscription_url = await alihapp.renew_user(
+                        username=username,
+                        add_volume_gb=volume_gb,
+                    )
+                    group_name = "تمدید اشتراک موجود"
+                else:
+                    group_id, group_name = await alihapp.resolve_group(order.get("service_name"))
                     api_user = await alihapp.create_user(
                         username=username,
                         volume_gb=volume_gb,
                         group_id=group_id,
                         note=f"Hermes order #{order_id}",
                     )
-                except AliHappError as create_error:
-                    # If the API reports an existing username, do not create a
-                    # second account; fetch the existing one for safe recovery.
-                    if "409" not in str(create_error) and "already" not in str(create_error).casefold():
-                        raise
-                    api_user = await alihapp.get_user(username)
-
-                user_data = api_user.get("user", api_user) if isinstance(api_user, dict) else {}
-                subscription_url = (
-                    user_data.get("subscription_url")
-                    or user_data.get("subscription_link")
-                    or user_data.get("subscription")
-                    or ""
-                )
+                    user_data = api_user.get("user", api_user) if isinstance(api_user, dict) else {}
+                    subscription_url = (
+                        user_data.get("subscription_url")
+                        or user_data.get("subscription_link")
+                        or user_data.get("subscription")
+                        or ""
+                    )
                 if not subscription_url:
                     raise AliHappError(
                         "کاربر در علی‌هاپ ساخته شد، اما لینک اشتراک در پاسخ API نبود. "
