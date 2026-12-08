@@ -173,7 +173,14 @@ def _remember_receipt_target(user_id, order_id):
 
 
 async def _finish_wallet_order(client, query, user_id, state, order_type):
+    if state.get("wallet_processing"):
+        await query.answer("پرداخت شما در حال پردازش است.", show_alert=True)
+        return
+    state["wallet_processing"] = True
+    user_states[user_id] = state
     if not AliHappClient().configured:
+        state.pop("wallet_processing", None)
+        user_states[user_id] = state
         await query.answer("پرداخت کیف پول تا زمان فعال بودن اتصال علی‌هاپ در دسترس نیست.", show_alert=True)
         return
     service = (
@@ -204,9 +211,13 @@ async def _finish_wallet_order(client, query, user_id, state, order_type):
             volume_gb=state.get("volume_gb") or service.get("volume_gb")
         )
     except ValueError as exc:
+        state.pop("wallet_processing", None)
+        user_states[user_id] = state
         await query.answer(str(exc), show_alert=True)
         return
 
+    state["step"] = "wallet_processing"
+    user_states[user_id] = state
     await query.answer("پرداخت از کیف پول انجام شد.")
     await query.message.reply_text(
         f"✅ پرداخت سفارش #{order_id} انجام شد. در حال ساخت سرویس در علی‌هاپ..."
@@ -236,14 +247,17 @@ async def _finish_wallet_order(client, query, user_id, state, order_type):
             user_id=user_id, order_id=order_id, service_name=order["service_name"],
             username=username, subscription_url=subscription_url, config_text=None
         )
-        await client.send_message(
-            user_id,
-            "🎉 سرویس شما با موفقیت فعال شد!\n\n"
+        try:
+            await client.send_message(
+                user_id,
+                "🎉 سرویس شما با موفقیت فعال شد!\n\n"
             f"🧾 سفارش: #{order_id}\n📦 سرویس: {html.escape(str(order['service_name']))}\n"
             f"💾 حجم: {volume_gb}GB\n👤 نام کاربری: <code>{html.escape(username)}</code>\n\n"
             f"🔗 لینک اشتراک:\n{html.escape(str(subscription_url))}",
-            parse_mode=enums.ParseMode.HTML
-        )
+                parse_mode=enums.ParseMode.HTML
+            )
+        except Exception as notify_error:
+            print(f"Wallet order notification failed #{order_id}: {notify_error}")
     except Exception as exc:
         print(f"Wallet order provisioning failed #{order_id}: {exc}")
         refund_wallet_order(order_id, f"بازگشت وجه سفارش ناموفق: {str(exc)[:180]}")
