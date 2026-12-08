@@ -3487,82 +3487,51 @@ def register(app, config):
         except Exception as exc:
             await query.answer(f"خطا: {str(exc)[:180]}", show_alert=True)
 
-    @app.on_callback_query(
-        filters.regex(r"^admin_sst_(active|inactive)_\d+$")
-    )
+        @app.on_callback_query(filters.regex(r"^admin_sst_(active|inactive)_\d+$"))
     async def admin_sub_set_status(client, query):
-
         if not admin(query.from_user.id, config):
+            await query.answer("دسترسی ندارید.", show_alert=True)
             return
-
-        parts = query.data.split("_")
-        status = parts[2]
-        sub_id = int(parts[3])
-
-        update_subscription_status(sub_id, status)
-        await query.answer(f"وضعیت → {status}")
-        query.data = f"admin_s_{sub_id}"
-        await admin_sub_manage(client, query)
+        await query.answer(
+            "این عملیات دستی غیرفعال است؛ اطلاعات سرویس فقط از علی‌هاپ مدیریت می‌شود.",
+            show_alert=True
+        )
 
 
-    @app.on_callback_query(
-        filters.regex(r"^admin_seditcfg_\d+$")
-    )
+    @app.on_callback_query(filters.regex(r"^admin_seditcfg_\d+$"))
     async def admin_sub_edit_cfg(client, query):
-
         if not admin(query.from_user.id, config):
+            await query.answer("دسترسی ندارید.", show_alert=True)
             return
-
-        sub_id = int(query.data.split("_")[-1])
-        admin_states[query.from_user.id] = {
-            "step": "edit_sub_config",
-            "sub_id": sub_id
-        }
-        await query.message.reply_text(
-            f"⚙️ کانفیگ جدید برای اشتراک #{sub_id} را بفرستید:"
+        await query.answer(
+            "این عملیات دستی غیرفعال است؛ اطلاعات سرویس فقط از علی‌هاپ مدیریت می‌شود.",
+            show_alert=True
         )
-        await query.answer()
 
 
-    @app.on_callback_query(
-        filters.regex(r"^admin_sedituser_\d+$")
-    )
+    @app.on_callback_query(filters.regex(r"^admin_sedituser_\d+$"))
     async def admin_sub_edit_user(client, query):
-
         if not admin(query.from_user.id, config):
+            await query.answer("دسترسی ندارید.", show_alert=True)
             return
-
-        sub_id = int(query.data.split("_")[-1])
-        admin_states[query.from_user.id] = {
-            "step": "edit_sub_username",
-            "sub_id": sub_id
-        }
-        await query.message.reply_text(
-            f"👤 نام کاربری جدید برای اشتراک #{sub_id} را بفرستید (بدون @):"
+        await query.answer(
+            "این عملیات دستی غیرفعال است؛ اطلاعات سرویس فقط از علی‌هاپ مدیریت می‌شود.",
+            show_alert=True
         )
-        await query.answer()
 
 
-    @app.on_callback_query(
-        filters.regex(r"^admin_seditname_\d+$")
-    )
+    @app.on_callback_query(filters.regex(r"^admin_seditname_\d+$"))
     async def admin_sub_edit_name(client, query):
-
         if not admin(query.from_user.id, config):
+            await query.answer("دسترسی ندارید.", show_alert=True)
             return
-
-        sub_id = int(query.data.split("_")[-1])
-        admin_states[query.from_user.id] = {
-            "step": "edit_sub_service",
-            "sub_id": sub_id
-        }
-        await query.message.reply_text(
-            f"📦 نام سرویس جدید برای اشتراک #{sub_id} را بفرستید:"
+        await query.answer(
+            "این عملیات دستی غیرفعال است؛ اطلاعات سرویس فقط از علی‌هاپ مدیریت می‌شود.",
+            show_alert=True
         )
-        await query.answer()
 
 
-    @app.on_callback_query(
+@app.on_callback_query(
         filters.regex(r"^admin_sdel_\d+$")
     )
     async def admin_sub_delete(client, query):
@@ -3691,30 +3660,18 @@ def register(app, config):
         await query.answer("ریست شد.")
 
 
-    @app.on_callback_query(
-        filters.regex(r"^admin_uaddsub_\d+$")
-    )
+        @app.on_callback_query(filters.regex(r"^admin_uaddsub_\d+$"))
     async def admin_user_addsub(client, query):
-
         if not admin(query.from_user.id, config):
+            await query.answer("دسترسی ندارید.", show_alert=True)
             return
-
-        target_id = int(query.data.split("_")[-1])
-
-        admin_states[query.from_user.id] = {
-            "step": "manual_sub_service",
-            "target_id": target_id
-        }
-
-        await query.message.reply_text(
-            f"➕ افزودن اشتراک دستی برای <code>{target_id}</code>\n\n"
-            "📦 نام سرویس را بفرستید:",
-            parse_mode=enums.ParseMode.HTML
+        await query.answer(
+            "این عملیات دستی غیرفعال است؛ اطلاعات سرویس فقط از علی‌هاپ مدیریت می‌شود.",
+            show_alert=True
         )
-        await query.answer()
 
 
-    @app.on_callback_query(filters.regex(r"^admin_wallet_\d+$"))
+@app.on_callback_query(filters.regex(r"^admin_wallet_\d+$"))
     async def admin_wallet_detail(client, query):
         if not admin(query.from_user.id, config):
             return
