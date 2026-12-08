@@ -223,7 +223,7 @@ class AliHappClientTests(unittest.IsolatedAsyncioTestCase):
             "https://vpn.example/sub/customer"
         )
 
-    async def test_create_user_uses_panel_protocol_defaults_and_byte_quota(self):
+    async def test_create_user_sends_empty_proxy_table_and_byte_quota(self):
         client = AliHappClient(base_url="https://example.invalid/api", api_key="test-key")
         captured = {}
 
