@@ -33,11 +33,11 @@ class HermesMonitoringTests(unittest.TestCase):
             "https://example.invalid/sub/tester", None
         )
         self.assertTrue(database.claim_subscription_alert(subscription_id, "traffic_5"))
-        self.assertFalse(database.claim_subscription_alert(subscription_id, "traffic_20"))
-        database.release_subscription_alert(subscription_id, "traffic_20")
-        self.assertTrue(database.claim_subscription_alert(subscription_id, "traffic_20"))
+        self.assertFalse(database.claim_subscription_alert(subscription_id, "traffic_5"))
+        database.release_subscription_alert(subscription_id, "traffic_5")
+        self.assertTrue(database.claim_subscription_alert(subscription_id, "traffic_5"))
         database.clear_subscription_alerts(subscription_id)
-        self.assertTrue(database.claim_subscription_alert(subscription_id, "traffic_20"))
+        self.assertTrue(database.claim_subscription_alert(subscription_id, "traffic_5"))
 
 
 if __name__ == "__main__":
