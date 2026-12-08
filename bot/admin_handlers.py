@@ -144,7 +144,7 @@ def admin_panel_keyboard():
             ],
             [
                 InlineKeyboardButton(
-                    "🛰️ مدیریت علی‌هاپ",
+                    "🧰 مدیریت اشتراک‌ها",
                     callback_data="ali_admin_home"
                 )
             ],
