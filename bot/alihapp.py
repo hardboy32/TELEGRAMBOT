@@ -98,12 +98,12 @@ class AliHappClient:
         return await self.request("GET", f"/user/{quote(str(username), safe='')}")
 
     async def create_user(self, username, volume_gb, expire=None, note=None):
-        # Let AliHapp/PasarGuard apply its own default location configuration.
-        # Hermes only creates the account and sets its traffic quota.
+        # Hermes intentionally does not choose a location or group.
+        # An empty ProxyTable satisfies the UserCreate schema, but it does not
+        # assign group_ids; AliHapp must provide its own default-group behavior
+        # for the resulting account to receive usable hosts/configurations.
         payload = {
             "username": str(username),
-            # PasarGuard's UserCreate schema expects proxy_settings.
-            # An empty object lets the panel apply its own protocol defaults.
             "proxy_settings": {},
             "data_limit": int(volume_gb) * 1024 ** 3,
             "data_limit_reset_strategy": "no_reset",
