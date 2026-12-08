@@ -111,11 +111,19 @@ class AliHappClient:
 
     async def get_default_group_id(self):
         """Resolve the single Hermes access group by its stable panel name."""
-        response = await self.request("GET", "/groups/simple?all=true")
+        # Use only the documented simple-groups endpoint. The AliHapp API
+        # documentation does not expose /group/{id}, and the optional
+        # ?all=true parameter can trigger an unnecessary groups.read denial.
+        response = await self.request("GET", "/groups/simple")
         if isinstance(response, dict):
-            groups = response.get("groups", response.get("items", response.get("data", [])))
+            groups = response.get(
+                "groups",
+                response.get("items", response.get("data", response.get("result", []))),
+            )
         else:
             groups = response
+        if isinstance(groups, dict):
+            groups = groups.get("groups", groups.get("items", groups.get("data", [])))
         if not isinstance(groups, list):
             raise AliHappError("پاسخ فهرست گروه‌های علی‌هاپ معتبر نیست.")
 
@@ -126,22 +134,15 @@ class AliHappClient:
         ]
         if len(matches) != 1:
             raise AliHappError(
-                "گروه alihapp در پنل علی‌هاپ پیدا نشد یا نام آن تکراری است؛ ساخت سرویس متوقف شد."
+                "گروه alihapp در فهرست گروه‌های علی‌هاپ پیدا نشد یا نام آن تکراری است؛ ساخت سرویس متوقف شد."
             )
         group_id = matches[0].get("id")
-        if not isinstance(group_id, int) or group_id <= 0:
+        try:
+            group_id = int(group_id)
+        except (TypeError, ValueError):
+            group_id = 0
+        if group_id <= 0:
             raise AliHappError("شناسه گروه alihapp در پاسخ علی‌هاپ معتبر نیست.")
-
-        details = await self.request("GET", f"/group/{group_id}")
-        if not isinstance(details, dict):
-            raise AliHappError("جزئیات گروه alihapp از علی‌هاپ دریافت نشد.")
-        if details.get("is_disabled") is True:
-            raise AliHappError("گروه alihapp در پنل علی‌هاپ غیرفعال است.")
-        inbound_tags = details.get("inbound_tags")
-        if not isinstance(inbound_tags, list) or not inbound_tags:
-            raise AliHappError(
-                "گروه alihapp هیچ Inbound فعالی ندارد؛ ابتدا تنظیمات گروه را در پنل بررسی کنید."
-            )
         return group_id
 
     async def get_user(self, username):
