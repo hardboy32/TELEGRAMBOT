@@ -200,8 +200,14 @@ def confirm_order_keyboard():
         [
             [
                 InlineKeyboardButton(
-                    "✅ تأیید سفارش",
+                    "💳 پرداخت کارت‌به‌کارت",
                     callback_data="confirm_order"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "💰 پرداخت با کیف پول",
+                    callback_data="confirm_wallet_order"
                 )
             ],
             [
