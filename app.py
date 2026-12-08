@@ -28,6 +28,7 @@ from bot.remote_storage import (
 )
 from bot.remote_storage_bootstrap import start_storage
 from bot.hermes import start_hermes_monitor, stop_hermes_monitor
+from bot.free_test import start_free_test_cleanup, stop_free_test_cleanup
 
 from bot.remote_state_monitor import (
     start_remote_state_monitor,
@@ -341,6 +342,7 @@ async def main():
         )
 
         start_hermes_monitor(app, config)
+        start_free_test_cleanup(app)
 
         if storage_started:
 
@@ -376,6 +378,11 @@ async def main():
             await stop_hermes_monitor()
         except Exception as e:
             print(f"Hermes monitor stop error: {e}")
+
+        try:
+            await stop_free_test_cleanup()
+        except Exception as e:
+            print(f"Free test cleanup stop error: {e}")
 
         if storage_started:
 
