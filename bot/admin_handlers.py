@@ -72,6 +72,7 @@ from bot.database import (
     set_setting,
     get_setting,
     get_wallet_balance,
+    refund_wallet_order,
     add_partner,
     remove_partner,
     get_partners
@@ -3199,6 +3200,42 @@ def register(app, config):
         uid = order["user_id"] if order else 0
 
         if order:
+            linked_sub = get_subscription_by_order(order_id)
+            if linked_sub and str(linked_sub.get("status") or "").lower() != "deleted":
+                await query.answer(
+                    "ابتدا اکانت این اشتراک را از دکمه «حذف اکانت از علی‌هاپ» حذف کنید؛ سپس سفارش را پاک کنید.",
+                    show_alert=True
+                )
+                return
+
+            username = str(order.get("username") or "").strip()
+            if order.get("status") == "approved" and username:
+                alihapp = AliHappClient()
+                if not alihapp.configured:
+                    await query.answer(
+                        "برای حذف امن این سفارش، ابتدا اتصال علی‌هاپ را فعال کنید.",
+                        show_alert=True
+                    )
+                    return
+                try:
+                    remote_user = await alihapp.get_user(username)
+                    if remote_user:
+                        await query.answer(
+                            "این نام کاربری هنوز در علی‌هاپ وجود دارد؛ ابتدا اکانت را از علی‌هاپ حذف کنید.",
+                            show_alert=True
+                        )
+                        return
+                except AliHappError as exc:
+                    if "404" not in str(exc) and "not found" not in str(exc).lower():
+                        await query.answer(
+                            "وضعیت اکانت در علی‌هاپ مشخص نشد؛ برای جلوگیری از حذف اشتباه، سفارش نگه داشته شد.",
+                            show_alert=True
+                        )
+                        return
+
+            if order.get("payment_method") == "wallet":
+                refund_wallet_order(order_id, "بازگشت وجه به‌دلیل حذف سفارش توسط مدیریت")
+
             if not delete_order(order_id):
                 await query.answer("سفارش حذف نشد یا قبلاً حذف شده است.", show_alert=True)
                 return
@@ -3371,7 +3408,7 @@ def register(app, config):
             ],
             [
                 InlineKeyboardButton(
-                    "🗑 حذف اشتراک",
+                    "🗑 حذف از فهرست Hermes",
                     callback_data=f"admin_sdel_{sub_id}"
                 )
             ],
@@ -3556,7 +3593,7 @@ def register(app, config):
             return
 
         await query.message.edit_text(
-            f"🗑 حذف اشتراک #{sub_id}؟\n\nاین عمل قابل برگشت نیست.",
+            f"🗑 حذف اشتراک #{sub_id} از فهرست Hermes؟\n\nاکانت VPN در علی‌هاپ حذف نمی‌شود و همچنان فعال می‌ماند. برای قطع سرویس، از دکمه «حذف اکانت از علی‌هاپ» استفاده کنید.",
             reply_markup=InlineKeyboardMarkup(
                 [
                     [
@@ -3648,6 +3685,17 @@ def register(app, config):
             return
 
         target_id = int(query.data.split("_")[-1])
+        active_remote = [
+            item for item in get_user_subscriptions(target_id)
+            if str(item.get("status") or "").lower() != "deleted"
+        ]
+        if active_remote:
+            await query.answer(
+                "برای جلوگیری از باقی‌ماندن اکانت فعال، ابتدا هر اشتراک را از دکمه «حذف اکانت از علی‌هاپ» حذف کنید؛ سپس ریست را انجام دهید.",
+                show_alert=True
+            )
+            return
+
         reset_user_info(target_id)
 
         await query.message.edit_text(
