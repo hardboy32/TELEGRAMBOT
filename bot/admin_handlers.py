@@ -2027,13 +2027,12 @@ def register(app, config):
         except Exception as e:
             print(f"Approve notification error: {e}")
 
-        if AliHappClient().configured:
-            await query.message.reply_text(
-                f"✅ پرداخت سفارش #{order_id} تأیید شد. در حال ساخت اکانت در علی‌هاپ..."
-            )
-            # Provision immediately after payment approval; no second admin click.
-            await _provision_approved_order(client, query, order_id)
-            return
+        await query.message.reply_text(
+            f"✅ پرداخت سفارش #{order_id} تأیید شد. در حال ساخت اکانت در علی‌هاپ..."
+        )
+        # Provision immediately after payment approval; no second admin click.
+        await _provision_approved_order(client, query, order_id)
+        return
 
 
     # =========================================================
@@ -3063,10 +3062,6 @@ def register(app, config):
         rows = [
             [
                 InlineKeyboardButton(
-                    "✅ approved",
-                    callback_data=f"admin_ost_approved_{order_id}"
-                ),
-                InlineKeyboardButton(
                     "⏳ pending",
                     callback_data=f"admin_ost_pending_{order_id}"
                 ),
@@ -3117,6 +3112,13 @@ def register(app, config):
 
         if not order:
             await query.answer("❌ سفارش پیدا نشد.", show_alert=True)
+            return
+
+        if status == "approved" or order.get("status") == "approved":
+            await query.answer(
+                "تأیید پرداخت فقط از دکمه «تأیید پرداخت» در سفارشِ دارای رسید انجام می‌شود تا اکانت علی‌هاپ خودکار ساخته شود.",
+                show_alert=True
+            )
             return
 
         updated = update_order_status(order_id, status)
