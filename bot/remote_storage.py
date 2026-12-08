@@ -24,6 +24,8 @@ BOT_TOKEN = os.getenv("BOT_TOKEN")
 DB_STATE_MARKER = "CAFE_HERMES_DB_STATE"
 CONFIG_STATE_MARKER = "CAFE_HERMES_CONFIG_STATE"
 LEGACY_STATE_MARKER = "CAFE_HERMES_STATE"
+FRESH_START_STATE_MARKER = "HERMES_FRESH_START_COMPLETED"
+_fresh_start_complete = False
 
 DB_ARCHIVE = "data/.remote_db_state.db"
 CONFIG_ARCHIVE = "data/.remote_config_state.zip"
@@ -75,6 +77,25 @@ def storage_enabled():
         and STORAGE_FILES_CHAT_ID
         and BOT_TOKEN
     )
+
+
+def set_fresh_start_complete(value=True):
+    global _fresh_start_complete
+    _fresh_start_complete = bool(value)
+
+
+async def remote_fresh_start_completed():
+    """Check the pinned config backup for the one-time setup marker."""
+    if not _storage_started:
+        return False
+    message = await _get_state_message(
+        _config_chat_id(),
+        CONFIG_STATE_MARKER
+    )
+    if not message:
+        return False
+    caption = message.get("caption") or message.get("text") or ""
+    return FRESH_START_STATE_MARKER in caption
 
 
 def _mtime(path):
@@ -694,6 +715,8 @@ async def _create_or_replace_channel_state(
         f"Contains: {label}\n"
         f"Backup time: {stamp}"
     )
+    if marker == CONFIG_STATE_MARKER and _fresh_start_complete:
+        caption += f"\\n{FRESH_START_STATE_MARKER}"
 
     if message_id:
         # Never fall back to sending a new post if editing fails: the previous
