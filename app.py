@@ -165,6 +165,8 @@ async def main():
 
         local_setup_done = os.path.isfile(fresh_start_marker)
         fresh_start = not local_setup_done and not remote_setup_done
+        if remote_setup_done:
+            set_fresh_start_complete(True)
 
         if fresh_start:
             # Start clean once, without restoring the previous Telegram backups.
