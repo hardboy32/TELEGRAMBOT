@@ -3487,7 +3487,7 @@ def register(app, config):
         except Exception as exc:
             await query.answer(f"خطا: {str(exc)[:180]}", show_alert=True)
 
-        @app.on_callback_query(filters.regex(r"^admin_sst_(active|inactive)_\d+$"))
+    @app.on_callback_query(filters.regex(r"^admin_sst_(active|inactive)_\d+$"))
     async def admin_sub_set_status(client, query):
         if not admin(query.from_user.id, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
