@@ -3231,6 +3231,16 @@ def register(app, config):
                 )
             ],
             [
+                InlineKeyboardButton("♻️ ریست مصرف حجم", callback_data=f"admin_api_reset_{sub_id}")
+            ],
+            [
+                InlineKeyboardButton("🟢 فعال‌سازی", callback_data=f"admin_api_status_active_{sub_id}"),
+                InlineKeyboardButton("🔴 غیرفعال‌سازی", callback_data=f"admin_api_status_disabled_{sub_id}")
+            ],
+            [
+                InlineKeyboardButton("🗑 حذف اکانت از علی‌هاپ", callback_data=f"admin_api_delete_{sub_id}")
+            ],
+            [
                 InlineKeyboardButton(
                     "✏️ ویرایش کانفیگ",
                     callback_data=f"admin_seditcfg_{sub_id}"
@@ -3269,6 +3279,80 @@ def register(app, config):
         )
         await query.answer()
 
+
+    @app.on_callback_query(filters.regex(r"^admin_api_reset_\d+$"))
+    async def admin_api_reset_usage(client, query):
+        if not admin(query.from_user.id, config):
+            return
+        sub_id = int(query.data.rsplit("_", 1)[1])
+        sub = get_subscription(sub_id)
+        if not sub:
+            await query.answer("اشتراک پیدا نشد.", show_alert=True)
+            return
+        try:
+            await AliHappClient().reset_user(sub["username"])
+            await query.answer("مصرف حجم در علی‌هاپ ریست شد.")
+            query.data = f"admin_s_{sub_id}"
+            await admin_sub_manage(client, query)
+        except Exception as exc:
+            await query.answer(f"خطا: {str(exc)[:180]}", show_alert=True)
+
+    @app.on_callback_query(filters.regex(r"^admin_api_status_(active|disabled)_\d+$"))
+    async def admin_api_set_status(client, query):
+        if not admin(query.from_user.id, config):
+            return
+        parts = query.data.split("_")
+        status = parts[3]
+        sub_id = int(parts[4])
+        sub = get_subscription(sub_id)
+        if not sub:
+            await query.answer("اشتراک پیدا نشد.", show_alert=True)
+            return
+        try:
+            await AliHappClient().update_user(sub["username"], status=status)
+            update_subscription_status(sub_id, status)
+            await query.answer("وضعیت اکانت در علی‌هاپ تغییر کرد.")
+            query.data = f"admin_s_{sub_id}"
+            await admin_sub_manage(client, query)
+        except Exception as exc:
+            await query.answer(f"خطا: {str(exc)[:180]}", show_alert=True)
+
+    @app.on_callback_query(filters.regex(r"^admin_api_delete_\d+$"))
+    async def admin_api_delete_prompt(client, query):
+        if not admin(query.from_user.id, config):
+            return
+        sub_id = int(query.data.rsplit("_", 1)[1])
+        sub = get_subscription(sub_id)
+        if not sub:
+            await query.answer("اشتراک پیدا نشد.", show_alert=True)
+            return
+        await query.message.edit_text(
+            f"⚠️ اکانت <code>{html.escape(str(sub['username']))}</code> از پنل علی‌هاپ حذف شود؟\n"
+            "این کار دسترسی VPN را قطع می‌کند و قابل برگشت نیست.",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("بله، حذف اکانت", callback_data=f"admin_api_delete_yes_{sub_id}")],
+                [InlineKeyboardButton("انصراف", callback_data=f"admin_s_{sub_id}")]
+            ]),
+            parse_mode=enums.ParseMode.HTML
+        )
+        await query.answer()
+
+    @app.on_callback_query(filters.regex(r"^admin_api_delete_yes_\d+$"))
+    async def admin_api_delete_confirm(client, query):
+        if not admin(query.from_user.id, config):
+            return
+        sub_id = int(query.data.rsplit("_", 1)[1])
+        sub = get_subscription(sub_id)
+        if not sub:
+            await query.answer("اشتراک پیدا نشد.", show_alert=True)
+            return
+        try:
+            await AliHappClient().delete_user(sub["username"])
+            update_subscription_fields(sub_id, subscription_url="", config_text="", status="deleted")
+            await query.message.edit_text("🗑 اکانت از علی‌هاپ حذف شد؛ سابقه سفارش در Hermes باقی ماند.")
+            await query.answer("اکانت حذف شد.")
+        except Exception as exc:
+            await query.answer(f"خطا: {str(exc)[:180]}", show_alert=True)
 
     @app.on_callback_query(
         filters.regex(r"^admin_sst_(active|inactive)_\d+$")
