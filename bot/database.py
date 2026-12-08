@@ -196,6 +196,8 @@ def init_db():
     """)
 
     order_columns = {row["name"] for row in cur.execute("PRAGMA table_info(orders)").fetchall()}
+    if "volume_gb" not in order_columns:
+        cur.execute("ALTER TABLE orders ADD COLUMN volume_gb INTEGER NOT NULL DEFAULT 0")
     if "balance_before" not in order_columns:
         cur.execute("ALTER TABLE orders ADD COLUMN balance_before INTEGER NOT NULL DEFAULT 0")
     if "expected_total" not in order_columns:
@@ -588,7 +590,8 @@ def create_order(
     original_price,
     discount_percent,
     final_price,
-    coupon=None
+    coupon=None,
+    volume_gb=None
 ):
     conn = get_connection()
     cur = conn.cursor()
@@ -652,14 +655,14 @@ def create_order(
     cur.execute("""
         INSERT INTO orders (
             user_id, service_id, service_name, order_type, username,
-            original_price, discount_percent, final_price, coupon,
+            original_price, discount_percent, final_price, coupon, volume_gb,
             status, created_at, balance_before, expected_total
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
     """, (
         user_id, service_id, service_name, order_type, username,
         original_price, discount_percent, final_price, coupon,
-        now(), balance, expected_total
+        int(volume_gb or 0), now(), balance, expected_total
     ))
     order_id = cur.lastrowid
     _rebalance_pending_order_balances(cur, user_id)
