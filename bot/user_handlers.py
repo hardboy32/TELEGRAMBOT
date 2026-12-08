@@ -37,7 +37,9 @@ from bot.database import (
     refund_wallet_order,
     is_partner,
     save_subscription,
-    get_subscription_by_order
+    get_subscription_by_order,
+    claim_free_test, complete_free_test, release_free_test_claim,
+    is_free_test_username
 )
 
 from bot.helpers import (
@@ -820,11 +822,59 @@ def register(app, config):
             return
 
         if text == "🎁 تست رایگان":
+            if not config.get("free_test_enabled", True):
+                await message.reply_text("⛔ دریافت تست رایگان فعلاً غیرفعال است.", reply_markup=_menu(config, user_id))
+                return
+            if not AliHappClient().configured:
+                await message.reply_text("⛔ سرویس تست در حال حاضر در دسترس نیست؛ لطفاً بعداً تلاش کنید.", reply_markup=_menu(config, user_id))
+                return
+            trial_username = f"trial_{user_id}_{secrets.randbelow(90000) + 10000}"
+            expires_at = int(datetime.now(timezone.utc).timestamp()) + 3600
+            if not claim_free_test(user_id, trial_username, expires_at):
+                await message.reply_text("🎁 شما قبلاً اشتراک تست خود را دریافت کرده‌اید. هر کاربر فقط یک بار امکان دریافت تست دارد.", reply_markup=_menu(config, user_id))
+                return
+            api = AliHappClient()
+            try:
+                payload = await api.create_user(
+                    username=trial_username,
+                    data_limit_bytes=500 * 1024 ** 2,
+                    expire=expires_at,
+                    note=f"Hermes one-time 500MB trial for Telegram user {user_id}"
+                )
+                trial_url = extract_subscription_url(payload)
+                if not trial_url:
+                    raise AliHappError("لینک اشتراک تست دریافت نشد.")
+                sub_id = save_subscription(
+                    user_id=user_id, order_id=None,
+                    service_name="اشتراک تست ۵۰۰ مگابایتی",
+                    username=trial_username, subscription_url=trial_url,
+                    config_text=None
+                )
+                if not complete_free_test(user_id, sub_id):
+                    raise RuntimeError("ثبت نهایی سهمیه تست ناموفق بود.")
+            except Exception as exc:
+                print(f"Hermes free trial provisioning failed for {user_id}: {exc}")
+                # Creation may have timed out after the panel accepted it. Try
+                # deleting the deterministic username before releasing the claim.
+                try:
+                    await api.delete_user(trial_username)
+                    release_free_test_claim(user_id)
+                except Exception as cleanup_error:
+                    print(f"Trial cleanup needs review for {trial_username}: {cleanup_error}")
+                    await message.reply_text("⚠️ ساخت تست به مشکل خورد و وضعیت آن در حال بررسی است؛ لطفاً دوباره درخواست ندهید.")
+                    return
+                await message.reply_text("❌ ساخت اشتراک تست ناموفق بود. سهمیه تست شما مصرف نشده؛ لطفاً کمی بعد دوباره تلاش کنید.", reply_markup=_menu(config, user_id))
+                return
 
             await message.reply_text(
-                "🎁 تست رایگان در حال حاضر فعال نیست."
+                "🎉 اشتراک تست شما فعال شد!\n\n"
+                "💾 حجم: ۵۰۰ مگابایت\n⏱ مدت اعتبار: ۱ ساعت\n"
+                "⚠️ پس از پایان زمان، کانفیگ به‌طور کامل حذف می‌شود.\n"
+                "این تست فقط یک بار قابل دریافت است. تمدید ندارد.\n\n"
+                f"🔗 لینک اشتراک:\n{html.escape(str(trial_url))}",
+                parse_mode=enums.ParseMode.HTML,
+                reply_markup=_subscription_delivery_keyboard(sub_id, trial_url)
             )
-
             return
 
         if text == "🎉 جشنواره":
@@ -1007,6 +1057,10 @@ def register(app, config):
         if state and state.get("step") == "renew_username":
 
             username = normalize_username(text)
+
+            if is_free_test_username(username):
+                await message.reply_text("⛔ اشتراک تست فقط یک ساعت اعتبار دارد و قابل تمدید نیست.")
+                return
 
             if not valid_username(username):
                 await message.reply_text(
