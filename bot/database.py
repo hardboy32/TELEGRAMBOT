@@ -573,6 +573,34 @@ def record_invoice_partial_payment(invoice_id, amount, created_by=None):
                 VALUES (?, ?, ?, ?, ?)
             """, (invoice["user_id"], settlement,
                   "تسویه مانده حساب در فاکتور #" + str(invoice_id), now(), created_by))
+
+        # A wallet top-up may also be settled through the admin's partial-
+        # payment workflow. Credit it only once the invoice is fully paid.
+        if invoice.get("invoice_type") == "wallet_topup":
+            topup_amount = int(invoice.get("base_amount") or new_paid)
+            bonus_percent = max(
+                0, min(100, int(_setting_value(cur, "wallet_bonus_percent", 10)))
+            )
+            bonus = topup_amount * bonus_percent // 100
+            cur.execute("""
+                INSERT OR IGNORE INTO wallet_transactions
+                (user_id, amount, transaction_type, description, reference_type, reference_id, created_at, created_by)
+                VALUES (?, ?, 'topup', ?, 'invoice', ?, ?, ?)
+            """, (
+                invoice["user_id"], topup_amount,
+                f"شارژ کیف پول از فاکتور #{invoice_id}",
+                invoice_id, now(), created_by
+            ))
+            if bonus:
+                cur.execute("""
+                    INSERT OR IGNORE INTO wallet_transactions
+                    (user_id, amount, transaction_type, description, reference_type, reference_id, created_at, created_by)
+                    VALUES (?, ?, 'bonus', ?, 'invoice', ?, ?, ?)
+                """, (
+                    invoice["user_id"], bonus,
+                    f"هدیه {bonus_percent}٪ شارژ کیف پول #{invoice_id}",
+                    invoice_id, now(), created_by
+                ))
     else:
         cur.execute("""
             UPDATE invoices
