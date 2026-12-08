@@ -1722,6 +1722,31 @@ def get_wallet_transactions(user_id, limit=30):
     return [dict(row) for row in rows]
 
 
+def adjust_wallet_balance(user_id, amount, reason, created_by):
+    """Record a manual wallet credit/debit with an auditable reason."""
+    amount = int(amount)
+    reason = str(reason or "").strip()
+    if amount == 0:
+        raise ValueError("مبلغ تغییر موجودی نمی‌تواند صفر باشد.")
+    if len(reason) < 3:
+        raise ValueError("دلیل تغییر موجودی باید حداقل ۳ نویسه باشد.")
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("BEGIN IMMEDIATE")
+    cur.execute(
+        """
+        INSERT INTO wallet_transactions
+        (user_id, amount, transaction_type, description, created_at, created_by)
+        VALUES (?, ?, 'admin_adjustment', ?, ?, ?)
+        """,
+        (int(user_id), amount, f"اصلاح دستی موجودی: {reason[:300]}", now(), int(created_by)),
+    )
+    entry_id = cur.lastrowid
+    conn.commit()
+    conn.close()
+    return entry_id
+
+
 def add_partner(user_id, created_by=None):
     conn = get_connection()
     conn.execute("""
