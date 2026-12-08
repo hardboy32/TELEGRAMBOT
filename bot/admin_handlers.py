@@ -1919,28 +1919,30 @@ def register(app, config):
             return
 
         try:
-
             await client.send_message(
                 order["user_id"],
                 "✅ پرداخت شما تأیید شد.\n\n"
                 f"🧾 سفارش: #{order_id}\n\n"
-                "⏳ حالا ادمین باید کانفیگ شما را ثبت کند."
+                + ("⏳ در حال ساخت خودکار اکانت VPN و آماده‌سازی لینک اشتراک هستیم." if AliHappClient().configured
+                   else "⏳ سفارش تأیید شد؛ ادمین کانفیگ یا لینک اشتراک را ثبت می‌کند.")
             )
-
         except Exception as e:
+            print(f"Approve notification error: {e}")
 
-            print(
-                f"Approve notification error: {e}"
+        if AliHappClient().configured:
+            await query.message.reply_text(
+                f"✅ پرداخت سفارش #{order_id} تأیید شد. در حال ساخت اکانت در علی‌هاپ..."
             )
+            # Provision immediately after payment approval; no second admin click.
+            query.data = f"admin_config_{order_id}"
+            await admin_config(client, query)
+            return
 
         await query.message.reply_text(
             f"✅ پرداخت سفارش #{order_id} تأیید شد.\n\n"
-            "حالا روی «⚙️ ثبت کانفیگ» بزنید."
+            "کلید علی‌هاپ تنظیم نشده؛ کانفیگ را به‌صورت دستی ثبت کنید."
         )
-
-        await query.answer(
-            "پرداخت تأیید شد."
-        )
+        await query.answer("پرداخت تأیید شد.")
 
     # =========================================================
     # رد پرداخت
