@@ -64,48 +64,56 @@ class AliHappClient:
     async def users(self):
         return await self.request("GET", "/users")
 
-    async def resolve_group(self, service_name):
-        """Match a product name to exactly one configured country group."""
-        name = str(service_name or "").casefold()
+    async def resolve_groups(self):
+        """Resolve all required locations for Hermes multi-location products."""
         countries = {
-            "germany": ("germany", "deutschland", "آلمان", "جرمنی"),
-            "netherlands": ("netherlands", "holland", "nederland", "هلند"),
-            "turkey": ("turkey", "türkiye", "turkiye", "ترکیه", "تورکیه"),
+            "Germany": ("germany", "deutschland", "آلمان", "جرمنی"),
+            "Netherlands": ("netherlands", "holland", "nederland", "هلند"),
+            "Turkey": ("turkey", "türkiye", "turkiye", "ترکیه", "تورکیه"),
         }
-        selected = [
-            country for country, aliases in countries.items()
-            if any(alias.casefold() in name for alias in aliases)
-        ]
-        if len(selected) != 1:
-            raise AliHappError(
-                "کشور سرویس از نام محصول مشخص نیست؛ نام سرویس باید آلمان، هلند یا ترکیه را مشخص کند."
-            )
 
         result = await self.groups()
         groups = result.get("groups", []) if isinstance(result, dict) else []
-        aliases = countries[selected[0]]
-        matches = [
-            group for group in groups
-            if isinstance(group, dict)
-            and any(alias.casefold() in str(group.get("name", "")).casefold() for alias in aliases)
-        ]
-        if len(matches) != 1:
-            raise AliHappError(
-                f"برای {selected[0]} باید دقیقاً یک گروه در علی‌هاپ وجود داشته باشد؛ "
-                f"تعداد گروه‌های منطبق: {len(matches)}."
-            )
-        return int(matches[0]["id"]), str(matches[0].get("name") or selected[0])
+        if not isinstance(groups, list):
+            raise AliHappError("ساختار فهرست گروه‌های علی‌هاپ معتبر نیست.")
+
+        selected_ids = []
+        selected_names = []
+        for country, aliases in countries.items():
+            matches = [
+                group for group in groups
+                if isinstance(group, dict)
+                and any(
+                    alias.casefold() in str(group.get("name", "")).casefold()
+                    for alias in aliases
+                )
+            ]
+            if len(matches) != 1:
+                raise AliHappError(
+                    f"برای لوکیشن {country} باید دقیقاً یک گروه در علی‌هاپ وجود داشته باشد؛ "
+                    f"تعداد گروه‌های منطبق: {len(matches)}."
+                )
+            try:
+                selected_ids.append(int(matches[0]["id"]))
+            except (KeyError, TypeError, ValueError):
+                raise AliHappError(f"شناسه گروه لوکیشن {country} معتبر نیست.")
+            selected_names.append(str(matches[0].get("name") or country))
+
+        return selected_ids, selected_names
 
     async def get_user(self, username):
         return await self.request("GET", f"/user/{quote(str(username), safe='')}")
 
-    async def create_user(self, username, volume_gb, group_id, expire=None, note=None):
-        # PasarGuard data_limit is expressed in bytes. A null expire means
-        # traffic-limited service without a time expiry.
+    async def create_user(self, username, volume_gb, group_ids, expire=None, note=None):
+        # Every Hermes product is multi-location: attach all configured locations.
+        # PasarGuard data_limit is expressed in bytes.
+        normalized_group_ids = sorted({int(group_id) for group_id in group_ids})
+        if not normalized_group_ids:
+            raise AliHappError("هیچ گروه لوکیشنی برای ساخت کاربر انتخاب نشده است.")
         payload = {
             "username": str(username),
             "data_limit": int(volume_gb) * 1024 ** 3,
-            "group_ids": [int(group_id)],
+            "group_ids": normalized_group_ids,
         }
         if expire is not None:
             payload["expire"] = int(expire)
