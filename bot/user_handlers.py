@@ -1771,12 +1771,6 @@ def register(app, config):
                                     "❌ رد پرداخت",
                                     callback_data=f"admin_reject_{order['id']}"
                                 )
-                            ],
-                            [
-                                InlineKeyboardButton(
-                                    "⚙️ ثبت کانفیگ",
-                                    callback_data=f"admin_config_{order['id']}"
-                                )
                             ]
                         ]
                     )
