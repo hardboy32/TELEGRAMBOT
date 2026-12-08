@@ -2033,7 +2033,7 @@ def register(app, config):
                         "برای جلوگیری از ساخت تکراری، این سفارش را دوباره ثبت نکنید؛ اطلاعات کاربر را در پنل بررسی کنید."
                     )
 
-                save_subscription(
+                subscription_id = save_subscription(
                     user_id=order["user_id"],
                     order_id=order["id"],
                     service_name=order["service_name"],
@@ -2052,6 +2052,10 @@ def register(app, config):
                         f"👤 نام کاربری: <code>{html.escape(username)}</code>\n\n"
                         f"🔗 لینک اشتراک:\n{html.escape(str(subscription_url))}",
                         parse_mode=enums.ParseMode.HTML,
+                        reply_markup=InlineKeyboardMarkup([
+                            [InlineKeyboardButton("🔗 باز کردن لینک اشتراک", url=subscription_url)],
+                            [InlineKeyboardButton("📱 دریافت QR Code", callback_data=f"sub_qr_{subscription_id}")],
+                        ]),
                     )
                 except Exception as send_error:
                     print(f"AliHapp customer notification error for order #{order_id}: {send_error}")
