@@ -464,6 +464,9 @@ def register(app, config):
             if not config.get("buy_enabled", True):
                 await message.reply_text("⛔ گزینه خرید سرویس فعلاً غیرفعال است.", reply_markup=_menu(config, user_id))
                 return
+            if not AliHappClient().configured:
+                await message.reply_text("⛔ اتصال علی‌هاپ فعال نیست؛ تا زمان برقراری اتصال، امکان ثبت سفارش جدید وجود ندارد.", reply_markup=_menu(config, user_id))
+                return
 
             services = [s for s in get_services(True) if int(s.get("volume_gb") or 0) >= 10]
 
@@ -503,6 +506,9 @@ def register(app, config):
 
             if not config.get("renew_enabled", True):
                 await message.reply_text("⛔ گزینه تمدید فعلاً غیرفعال است.", reply_markup=_menu(config, user_id))
+                return
+            if not AliHappClient().configured:
+                await message.reply_text("⛔ اتصال علی‌هاپ فعال نیست؛ تا زمان برقراری اتصال، امکان تمدید وجود ندارد.", reply_markup=_menu(config, user_id))
                 return
 
             user_states[user_id] = {
