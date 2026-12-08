@@ -6,7 +6,7 @@ On the first successful startup, Hermes automatically:
 - loads the committed default settings;
 - creates a clean local database and empty wallet balances;
 - skips restoring old Telegram database/config backups;
-- updates the existing pinned database/config backup messages in the configured storage channels.
+- edits the existing pinned database/config messages in place when they use Hermes' current backup markers; if an older backup uses an unrecognized legacy format, it creates and pins a new current-format snapshot instead.
 
 The pinned config backup receives a completion marker. This marker is checked on later starts, so the reset runs only once even if the host replaces the container filesystem.
 
