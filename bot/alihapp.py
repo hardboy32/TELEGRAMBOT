@@ -58,9 +58,6 @@ class AliHappClient:
     async def admin_info(self):
         return await self.request("GET", "/admin")
 
-    async def groups(self):
-        return await self.request("GET", "/groups/simple")
-
     async def users(self):
         return await self.request("GET", "/users")
 
@@ -85,14 +82,12 @@ class AliHappClient:
             payload["note"] = str(note)[:500]
         return await self.request("POST", "/user", payload=payload)
 
-    async def update_user(self, username, *, volume_gb=None, data_limit_bytes=None, group_id=None, expire=None, status=None):
+    async def update_user(self, username, *, volume_gb=None, data_limit_bytes=None, expire=None, status=None):
         payload = {}
         if data_limit_bytes is not None:
             payload["data_limit"] = int(data_limit_bytes)
         elif volume_gb is not None:
             payload["data_limit"] = int(volume_gb) * 1024 ** 3
-        if group_id is not None:
-            payload["group_ids"] = [int(group_id)]
         if expire is not None:
             payload["expire"] = int(expire)
         if not payload:
