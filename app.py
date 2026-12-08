@@ -152,12 +152,11 @@ async def main():
             app
         )
 
-        # Wallet balances and every financial transaction are backed up in
-        # Telegram. Never accept customer payments while configured backup
-        # storage is unavailable.
-        if storage_enabled() and not storage_started:
+        # Telegram is the authoritative backup for wallet and financial records.
+        # Require both configured channels and a successful write-capable connection.
+        if not storage_enabled() or not storage_started:
             raise RuntimeError(
-                "اتصال کانال‌های بکاپ تلگرام برقرار نشد؛ برای جلوگیری از ثبت پرداخت و موجودی بدون بکاپ، ربات شروع نمی‌شود."
+                "اتصال کانال‌های بکاپ تلگرام برقرار نشد؛ ربات بدون بکاپ امن اجازه شروع فروش و دریافت پرداخت را ندارد."
             )
 
         # Detect the one-time reset from the Telegram-pinned config snapshot.
@@ -299,6 +298,16 @@ async def main():
             with open(fresh_start_marker, "w", encoding="utf-8") as marker_file:
                 marker_file.write("completed\\n")
 
+        # On every normal restart, verify that Telegram accepts actual database
+        # and config uploads before registering any customer/payment handlers.
+        if not fresh_start:
+            synced = await sync_all(force=True)
+            if not synced:
+                raise RuntimeError(
+                    "بکاپ دیتابیس یا تنظیمات در تلگرام ثبت نشد؛ ربات تا برقراری بکاپ امن شروع نمی‌شود."
+                )
+            mark_remote_state_ready()
+
         print(
             "Registering bot handlers..."
         )
@@ -331,18 +340,7 @@ async def main():
             start_remote_state_monitor(config)
             start_temporary_cleanup()
 
-            # Fresh-start mode already performed and verified a clean sync
-            # before handlers were registered. Normal restarts sync in background.
-            if not fresh_start:
-                async def initial_remote_sync():
-                    try:
-                        synced = await sync_all(force=True)
-                        if synced:
-                            mark_remote_state_ready()
-                    except Exception as e:
-                        print(f"Remote Storage: initial background sync error: {e}")
-
-                asyncio.create_task(initial_remote_sync())
+            # Startup sync has already been verified before handlers are registered.
 
         print(
             "Cafe Hermes Bot started successfully."
