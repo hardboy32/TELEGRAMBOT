@@ -1,6 +1,4 @@
 import asyncio
-from datetime import datetime, timezone
-
 from bot.alihapp import AliHappClient, AliHappError, extract_user_data
 from bot.database import (
     get_active_subscriptions,
