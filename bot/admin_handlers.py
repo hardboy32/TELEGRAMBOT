@@ -17,6 +17,9 @@ from bot.keyboards import main_menu
 from bot.remote_storage import store_media_message
 
 
+from bot.referrals import record_successful_purchase
+
+
 from bot.backup import (
     create_backup,
     inspect_backup,
@@ -41,9 +44,6 @@ from bot.database import (
     create_coupon,
     get_pending_rewards,
     mark_reward_applied,
-    get_referrer,
-    record_successful_referral,
-    get_referral_count,
     get_users_page,
     get_user,
     get_user_orders,
@@ -2033,6 +2033,7 @@ def register(app, config):
                     subscription_url=subscription_url,
                     config_text=None,
                 )
+                await record_successful_purchase(client, order["user_id"], order_id)
                 try:
                     await client.send_message(
                         order["user_id"],
