@@ -58,6 +58,9 @@ def load_config():
 
         config = json.load(f)
 
+    # Enable the one-time 500MB / one-hour trial for existing deployments too.
+    config["free_test_enabled"] = True
+
     api_id = os.getenv(
         "API_ID"
     )
