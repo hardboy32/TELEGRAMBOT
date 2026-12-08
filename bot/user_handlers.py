@@ -1317,7 +1317,7 @@ def register(app, config):
         await query.message.reply_text(
             f"📦 سرویس انتخاب شد: {service['name']}\n"
             f"💾 حجم: {service['volume_gb']}GB\n"
-            f"💰 قیمت: {format_price(calc(service['price'], new_state.get('discount', 0))[1])} تومان" + ("\n🤝 تخفیف همکار: ۱۵٪" if new_state.get("discount") else "") + "\n"
+            f"💰 قیمت: {format_price(calc(service['price'], partner_discount)[1])} تومان" + ("\n🤝 تخفیف همکار: ۱۵٪" if partner_discount else "") + "\n"
             f"{_customer_balance_text(user_id)}\n\n"
             "👤 حالا نام کاربری دلخواه خود را ارسال کنید:"
         )
