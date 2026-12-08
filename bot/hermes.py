@@ -16,7 +16,7 @@ _node_monitor_task = None
 CHECK_INTERVAL_SECONDS = 3600
 NODE_CHECK_INTERVAL_SECONDS = 300
 _BYTES_PER_GB = 1024 ** 3
-TRAFFIC_THRESHOLDS = (20, 10, 5)
+TRAFFIC_THRESHOLDS = (5,)
 
 
 def select_traffic_threshold(remaining_percent):
@@ -29,17 +29,6 @@ def select_traffic_threshold(remaining_percent):
     return min(crossed) if crossed else None
 
 
-def _parse_expire(value):
-    if value in (None, "", 0, "0"):
-        return None
-    try:
-        if isinstance(value, (int, float)) or str(value).isdigit():
-            return datetime.fromtimestamp(int(value), tz=timezone.utc)
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).astimezone(timezone.utc)
-    except (ValueError, TypeError, OSError, OverflowError):
-        return None
-
-
 def _format_remaining(limit, used):
     if limit <= 0:
         return "نامحدود"
@@ -47,7 +36,7 @@ def _format_remaining(limit, used):
 
 
 async def get_subscription_info(username):
-    """Read live traffic and expiry directly from AliHapp."""
+    """Read live traffic directly from the service backend."""
     username = str(username or "").strip()
     if not username:
         return {"success": False, "message": "نام کاربری ثبت نشده است."}
@@ -75,7 +64,6 @@ async def get_subscription_info(username):
             "remaining_bytes": remaining,
             "remaining_percent": remaining_percent,
             "remaining": _format_remaining(limit, used),
-            "expire": user.get("expire"),
         }
     except (AliHappError, TypeError, ValueError) as exc:
         return {"success": False, "message": str(exc)}
@@ -139,38 +127,6 @@ async def check_low_volume_once(client, config):
                             release_subscription_alert(sub_id, key)
                         print(f"Hermes traffic alert failed for {user_id}/{username}: {exc}")
 
-        if config.get("expiry_notification_enabled", True):
-            expire = _parse_expire(result.get("expire"))
-            if expire:
-                seconds_left = (expire - datetime.now(timezone.utc)).total_seconds()
-                if seconds_left <= 0:
-                    key = "expiry_expired"
-                    message = (
-                        "⛔ اشتراک VPN شما منقضی شده است.\n\n"
-                        f"👤 نام کاربری: {username}\n"
-                        "برای تمدید از منوی ربات اقدام کنید."
-                    )
-                elif seconds_left <= 86400:
-                    key = "expiry_1d"
-                    message = (
-                        "⏰ کمتر از ۲۴ ساعت تا پایان اشتراک شما باقی مانده است.\n\n"
-                        f"👤 نام کاربری: {username}\n"
-                        f"📅 تاریخ انقضا: {expire.astimezone().strftime('%Y/%m/%d %H:%M')}\n"
-                        "برای تمدید از منوی ربات اقدام کنید."
-                    )
-                elif seconds_left <= 3 * 86400:
-                    key = "expiry_3d"
-                    message = (
-                        "⏰ سه روز یا کمتر تا پایان اشتراک شما باقی مانده است.\n\n"
-                        f"👤 نام کاربری: {username}\n"
-                        f"📅 تاریخ انقضا: {expire.astimezone().strftime('%Y/%m/%d %H:%M')}\n"
-                        "برای تمدید از منوی ربات اقدام کنید."
-                    )
-                else:
-                    key = None
-                    message = None
-                if key:
-                    await _send_once(client, user_id, sub_id, key, message)
 
 
 def _nodes_from_response(payload):
@@ -284,7 +240,7 @@ def start_hermes_monitor(client, config):
     _monitor_task = asyncio.create_task(_monitor_loop(client, config))
     if config.get("node_monitor_enabled", True) and (_node_monitor_task is None or _node_monitor_task.done()):
         _node_monitor_task = asyncio.create_task(_node_monitor_loop(client, config))
-    print("Hermes subscription monitor started (hourly traffic/expiry and 5-minute node checks).")
+    print("Hermes monitoring started (5% traffic and 5-minute server checks).")
 
 
 async def stop_hermes_monitor():
