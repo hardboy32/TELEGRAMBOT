@@ -1857,7 +1857,7 @@ def refund_wallet_order(order_id, reason="بازگشت وجه به‌دلیل ن
     cur = conn.cursor()
     cur.execute("BEGIN IMMEDIATE")
     order = cur.execute(
-        "SELECT user_id, expected_total, payment_method FROM orders WHERE id = ?",
+        "SELECT user_id, expected_total, payment_method, coupon FROM orders WHERE id = ?",
         (order_id,)
     ).fetchone()
     if not order or order["payment_method"] != "wallet":
@@ -1875,6 +1875,11 @@ def refund_wallet_order(order_id, reason="بازگشت وجه به‌دلیل ن
         VALUES (?, ?, 'refund', ?, 'order', ?, ?)
     """, (order["user_id"], amount, f"{reason} | سفارش #{order_id}", order_id, now()))
     changed = cur.rowcount == 1
+    if changed and order["coupon"]:
+        cur.execute("""
+            UPDATE coupons SET used_count = MAX(0, used_count - 1)
+            WHERE code = ?
+        """, (str(order["coupon"]).upper(),))
     conn.commit()
     conn.close()
     return changed
