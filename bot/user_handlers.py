@@ -59,8 +59,7 @@ from bot.keyboards import (
     confirm_order_keyboard,
     payment_reply_keyboard,
     subscriptions_reply_keyboard,
-    tutorials_reply_keyboard,
-    order_admin_keyboard
+    tutorials_reply_keyboard
 )
 
 from bot.remote_storage import store_media_message
