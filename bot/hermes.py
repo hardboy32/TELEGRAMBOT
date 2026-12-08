@@ -1,8 +1,6 @@
 import asyncio
 
-import aiohttp
-from bs4 import BeautifulSoup
-
+from bot.alihapp import AliHappClient, AliHappError
 from bot.database import (
     get_active_subscriptions,
     get_low_volume_warned,
@@ -13,128 +11,60 @@ from bot.database import (
 
 _monitor_task = None
 CHECK_INTERVAL_SECONDS = 3600
+_BYTES_PER_GB = 1024 ** 3
 
 
-async def get_subscription_info(url):
-    if not url:
-        return {
-            "success": False,
-            "message": "لینک اشتراک ثبت نشده است."
-        }
+async def get_subscription_info(username):
+    """Read live traffic from AliHapp; subscription URLs are never scraped."""
+    username = str(username or "").strip()
+    if not username:
+        return {"success": False, "message": "نام کاربری ثبت نشده است."}
+
+    api = AliHappClient()
+    if not api.configured:
+        return {"success": False, "message": "کلید API علی‌هاپ تنظیم نشده است."}
 
     try:
-        timeout = aiohttp.ClientTimeout(total=20)
+        payload = await api.get_user(username)
+        user = payload.get("user", payload) if isinstance(payload, dict) else {}
+        if not isinstance(user, dict) or not user:
+            return {"success": False, "message": "اطلاعات کاربر از علی‌هاپ دریافت نشد."}
 
-        headers = {
-            "User-Agent": (
-                "Mozilla/5.0 "
-                "(Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 "
-                "(KHTML, like Gecko) "
-                "Chrome/140.0 Safari/537.36"
-            )
-        }
+        limit = int(user.get("data_limit") or 0)
+        used = int(user.get("used_traffic") or 0)
+        if limit <= 0:
+            remaining = "نامحدود"
+        else:
+            remaining_bytes = max(0, limit - used)
+            remaining = f"{remaining_bytes / _BYTES_PER_GB:.2f} GB"
 
-        async with aiohttp.ClientSession(
-            timeout=timeout,
-            headers=headers
-        ) as session:
-
-            async with session.get(url) as response:
-                if response.status != 200:
-                    return {
-                        "success": False,
-                        "message": f"خطای سایت: {response.status}"
-                    }
-
-                html = await response.text()
-
-        soup = BeautifulSoup(html, "html.parser")
-
-        text = soup.get_text(
-            "\n",
-            strip=True
-        )
-
-        result = {
-            "success": True,
-            "username": find_value(text, [
-                "نام کاربری",
-                "Username",
-                "username"
-            ]),
-            "last_connection": find_value(text, [
-                "آخرین اتصال",
-                "Last Connection"
-            ]),
-            "total_usage": find_value(text, [
-                "مصرف کل",
-                "Total Usage"
-            ]),
-            "period_usage": find_value(text, [
-                "مصرف دوره",
-                "Period Usage"
-            ]),
-            "total_volume": find_value(text, [
-                "حجم کل",
-                "Total Volume"
-            ]),
-            "remaining": find_value(text, [
-                "باقیمانده",
-                "Remaining"
-            ])
-        }
-
-        return result
-
-    except Exception as e:
         return {
-            "success": False,
-            "message": f"خطا در بررسی اشتراک: {e}"
+            "success": True,
+            "username": user.get("username") or username,
+            "status": user.get("status"),
+            "remaining": remaining,
         }
-
-
-def find_value(text, labels):
-    lines = [
-        line.strip()
-        for line in text.splitlines()
-        if line.strip()
-    ]
-
-    for index, line in enumerate(lines):
-        for label in labels:
-            if label.lower() in line.lower():
-
-                if ":" in line:
-                    value = line.split(":", 1)[1].strip()
-
-                    if value:
-                        return value
-
-                if index + 1 < len(lines):
-                    return lines[index + 1]
-
-    return "نامشخص"
+    except (AliHappError, TypeError, ValueError) as exc:
+        return {"success": False, "message": str(exc)}
+    except Exception as exc:
+        print(f"AliHapp low-volume lookup failed for {username}: {exc}")
+        return {"success": False, "message": "خطا در دریافت اطلاعات از علی‌هاپ."}
 
 
 def remaining_less_than_one_gb(remaining, threshold_gb=1):
-    if not remaining:
+    if not remaining or str(remaining).strip() == "نامحدود":
         return False
 
-    text = remaining.lower().replace(",", "").strip()
-
+    text = str(remaining).lower().replace(",", "").strip()
     try:
         if "gb" in text:
             number = float(text.replace("gb", "").strip())
             return number < float(threshold_gb)
-
         if "mb" in text:
             number = float(text.replace("mb", "").strip())
             return number < float(threshold_gb) * 1024
-
     except (TypeError, ValueError):
         pass
-
     return False
 
 
@@ -147,14 +77,15 @@ async def check_low_volume_once(client, config):
     failed_users = set()
 
     for subscription in subscriptions:
-        result = await get_subscription_info(subscription.get("subscription_url"))
+        user_id = subscription["user_id"]
+        result = await get_subscription_info(subscription.get("username"))
         if not result.get("success"):
-            failed_users.add(subscription["user_id"])
+            failed_users.add(user_id)
             continue
 
         remaining = result.get("remaining")
         if remaining_less_than_one_gb(remaining, config.get("low_volume_gb", 1)):
-            low_users.setdefault(subscription["user_id"], []).append({
+            low_users.setdefault(user_id, []).append({
                 "username": subscription.get("username") or "نامشخص",
                 "service_name": subscription.get("service_name") or "اشتراک",
                 "remaining": remaining or "نامشخص",
@@ -181,11 +112,12 @@ async def check_low_volume_once(client, config):
                 user_id,
                 "⚠️ هشدار کاهش حجم اشتراک\n\n"
                 + details
-                + "\n\nحجم باقی‌مانده یکی از اشتراک‌های شما کمتر از ۱ گیگابایت است."
+                + "\n\nحجم باقی‌مانده یکی از اشتراک‌های شما کمتر از "
+                f"{config.get('low_volume_gb', 1)} گیگابایت است."
             )
             set_low_volume_warned(user_id)
-        except Exception as e:
-            print(f"Hermes low-volume notification failed for {user_id}: {e}")
+        except Exception as exc:
+            print(f"Hermes low-volume notification failed for {user_id}: {exc}")
 
 
 async def _monitor_loop(client, config):
@@ -193,8 +125,8 @@ async def _monitor_loop(client, config):
         while True:
             try:
                 await check_low_volume_once(client, config)
-            except Exception as e:
-                print(f"Hermes monitor check failed: {e}")
+            except Exception as exc:
+                print(f"Hermes monitor check failed: {exc}")
             await asyncio.sleep(CHECK_INTERVAL_SECONDS)
     except asyncio.CancelledError:
         raise
@@ -211,7 +143,7 @@ def start_hermes_monitor(client, config):
     if _monitor_task and not _monitor_task.done():
         return
     _monitor_task = asyncio.create_task(_monitor_loop(client, config))
-    print("Hermes subscription monitor started (hourly checks).")
+    print("Hermes subscription monitor started (hourly AliHapp API checks).")
 
 
 async def stop_hermes_monitor():
@@ -223,4 +155,3 @@ async def stop_hermes_monitor():
         except asyncio.CancelledError:
             pass
     _monitor_task = None
-
