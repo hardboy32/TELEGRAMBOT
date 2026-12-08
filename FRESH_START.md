@@ -1,17 +1,13 @@
-# Hermes one-time fresh start
+# Hermes automatic first setup
 
-To rebuild Hermes from clean settings and an empty local database, set the private hosting environment variable:
+No hosting variable or manual channel cleanup is required.
 
-`HERMES_FRESH_START=true`
+On the first successful startup, Hermes automatically:
+- loads the committed default settings;
+- creates a clean local database and empty wallet balances;
+- skips restoring old Telegram database/config backups;
+- updates the existing pinned database/config backup messages in the configured storage channels.
 
-Then restart/redeploy the bot once.
+The pinned config backup receives a completion marker. This marker is checked on later starts, so the reset runs only once even if the host replaces the container filesystem.
 
-On the first startup only, Hermes will:
-- load the committed default configuration;
-- create a new empty Hermes database (including empty wallet balances);
-- skip restoring older Telegram database/config backups;
-- upload and pin the new database/config snapshots before registering customer handlers.
-
-The one-time completion marker is stored in the persistent `data` directory. After the clean snapshots are confirmed, future restarts will use normal Telegram backup restoration even if the environment variable remains set.
-
-This does not delete or modify AliHapp accounts. It only resets Hermes-local records and replaces the pinned database/config backups in the configured storage channels. Keep the hosting volume mounted so the completion marker and live database persist.
+AliHapp accounts are not modified. Only Hermes-local settings/database and their Telegram backup snapshots are reset. Keep the three configured storage channels accessible to the bot; the clean setup must complete a successful backup sync before customer handlers are enabled.
