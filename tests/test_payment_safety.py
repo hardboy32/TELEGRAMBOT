@@ -11,6 +11,21 @@ from bot.alihapp import (
 from bot.helpers import append_username_suffix
 
 
+class SubscriptionQrTests(unittest.TestCase):
+    def test_subscription_qr_is_a_png_image_for_the_exact_subscription_url(self):
+        from bot.user_handlers import _subscription_qr_file
+
+        qr_file = _subscription_qr_file("https://vpn.example/sub/pari_12345")
+        self.assertEqual(qr_file.read(8), b"\\x89PNG\\r\\n\\x1a\\n")
+        qr_file.close()
+
+    def test_subscription_qr_rejects_non_http_links(self):
+        from bot.user_handlers import _subscription_qr_file
+
+        with self.assertRaises(ValueError):
+            _subscription_qr_file("not-a-subscription-link")
+
+
 class UsernameSuffixTests(unittest.TestCase):
     def test_appends_five_digit_suffix_and_normalizes_case(self):
         self.assertEqual(append_username_suffix("Pari", "12345"), "pari_12345")
