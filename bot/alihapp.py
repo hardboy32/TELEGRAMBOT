@@ -14,11 +14,13 @@ class AliHappError(RuntimeError):
 
 
 def extract_user_data(payload):
-    """Unwrap common AliHapp/PasarGuard API response envelopes."""
+    """Unwrap common API envelopes without losing sibling fields like subscription_url."""
     current = payload
+    merged = {}
     for _ in range(4):
         if not isinstance(current, dict):
-            return {}
+            break
+        merged.update(current)
         nested = None
         for key in ("user", "data", "result"):
             value = current.get(key)
@@ -26,9 +28,9 @@ def extract_user_data(payload):
                 nested = value
                 break
         if nested is None:
-            return current
+            break
         current = nested
-    return current if isinstance(current, dict) else {}
+    return merged
 
 
 def extract_subscription_url(payload):
