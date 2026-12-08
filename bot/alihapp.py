@@ -132,8 +132,13 @@ class AliHappClient:
     async def renew_user(self, username, add_volume_gb):
         current = await self.get_user(username)
         user_data = current.get("user", current) if isinstance(current, dict) else {}
-        used_bytes = int(user_data.get("used_traffic") or 0)
-        new_limit = used_bytes + int(add_volume_gb) * 1024 ** 3
+        current_limit = int(user_data.get("data_limit") or 0)
+        if current_limit <= 0:
+            raise AliHappError(
+                "سقف حجم کاربر در علی‌هاپ نامحدود یا نامشخص است؛ تمدید حجمی خودکار انجام نشد."
+            )
+        # Increase the existing cap, preserving any unused traffic.
+        new_limit = current_limit + int(add_volume_gb) * 1024 ** 3
         updated = await self.update_user(
             username, data_limit_bytes=new_limit
         )
