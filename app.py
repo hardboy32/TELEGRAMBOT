@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import shutil
 
 from pyrogram import Client
 
@@ -109,11 +110,32 @@ async def main():
     app = None
     storage_started = False
     restored = False
+    fresh_start_marker = "data/.hermes_fresh_start_completed"
+    fresh_start_requested = os.getenv("HERMES_FRESH_START", "").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+    fresh_start = fresh_start_requested and not os.path.isfile(fresh_start_marker)
 
     try:
 
         # Remove only known disposable temp files; never touch the live database.
         cleanup_temporary_files(force=True)
+
+        if fresh_start:
+            # Start from the committed defaults and discard only the local
+            # Hermes database. AliHapp accounts are remote and are not touched.
+            os.makedirs("data", exist_ok=True)
+            shutil.copyfile("config.defaults.json", "config.json")
+            for path in (
+                "data/cafe_hermes.db",
+                "data/cafe_hermes.db-wal",
+                "data/cafe_hermes.db-shm",
+            ):
+                try:
+                    os.remove(path)
+                except FileNotFoundError:
+                    pass
+            print("Fresh Hermes setup requested: local settings and database reset.")
 
         print(
             "Starting Cafe Hermes Bot..."
@@ -153,10 +175,13 @@ async def main():
                 "Checking Remote Storage..."
             )
 
-            restored = await restore_from_remote()
+            if fresh_start:
+                print("Fresh Hermes setup: skipping all old Telegram backup restores.")
+            else:
+                restored = await restore_from_remote()
 
-            if restored:
-                mark_remote_state_ready()
+                if restored:
+                    mark_remote_state_ready()
 
         else:
 
@@ -176,7 +201,7 @@ async def main():
 
         # Never let init_db() silently create a fresh empty database when a
         # configured remote backup should contain the user's existing data.
-        if storage_enabled() and not database_is_usable():
+        if storage_enabled() and not fresh_start and not database_is_usable():
             raise RuntimeError(
                 "دیتابیس محلی وجود ندارد یا سالم نیست و نسخه معتبر قابل بازیابی "
                 "از تلگرام تأیید نشده است؛ برای جلوگیری از شروع با اطلاعات خالی، "
@@ -220,6 +245,25 @@ async def main():
         # is scrubbed after any legacy restore/migration.
         save_config(config)
 
+        # In fresh-start mode, replace the pinned Telegram snapshots with the
+        # clean database/config before accepting any customer interaction.
+        if fresh_start:
+            if storage_enabled() and not storage_started:
+                raise RuntimeError(
+                    "برای راه‌اندازی پاک، اتصال به هر سه کانال ذخیره‌سازی لازم است؛ "
+                    "ربات برای جلوگیری از ثبت ناقص اطلاعات متوقف شد."
+                )
+            if storage_started:
+                synced = await sync_all(force=True)
+                if not synced:
+                    raise RuntimeError(
+                        "بکاپ‌های تازه در تلگرام ذخیره نشدند؛ ربات تا تکمیل همگام‌سازی شروع نمی‌شود."
+                    )
+                mark_remote_state_ready()
+            with open(fresh_start_marker, "w", encoding="utf-8") as marker_file:
+                marker_file.write("completed\\n")
+            print("Fresh Hermes setup completed; old Telegram snapshots have been replaced.")
+
         print(
             "Registering bot handlers..."
         )
@@ -252,17 +296,18 @@ async def main():
             start_remote_state_monitor(config)
             start_temporary_cleanup()
 
-            # Initial backup runs in the background after handlers are ready,
-            # so startup syncing does not delay member-facing responses.
-            async def initial_remote_sync():
-                try:
-                    synced = await sync_all(force=True)
-                    if synced:
-                        mark_remote_state_ready()
-                except Exception as e:
-                    print(f"Remote Storage: initial background sync error: {e}")
+            # Fresh-start mode already performed and verified a clean sync
+            # before handlers were registered. Normal restarts sync in background.
+            if not fresh_start:
+                async def initial_remote_sync():
+                    try:
+                        synced = await sync_all(force=True)
+                        if synced:
+                            mark_remote_state_ready()
+                    except Exception as e:
+                        print(f"Remote Storage: initial background sync error: {e}")
 
-            asyncio.create_task(initial_remote_sync())
+                asyncio.create_task(initial_remote_sync())
 
         print(
             "Cafe Hermes Bot started successfully."
