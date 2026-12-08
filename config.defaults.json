@@ -1,0 +1,28 @@
+{
+  "admin_ids": [
+    6422159617
+  ],
+  "channel_username": "@hermessvpn",
+  "bot_name": "کافه هرمس",
+  "low_volume_gb": 1,
+  "hermes_check_enabled": true,
+  "welcome_enabled": true,
+  "join_required_enabled": true,
+  "low_volume_notification_enabled": true,
+  "buy_enabled": true,
+  "renew_enabled": true,
+  "subscriptions_enabled": true,
+  "status_enabled": true,
+  "referral_enabled": true,
+  "coupon_enabled": true,
+  "order_history_enabled": true,
+  "account_enabled": true,
+  "support_enabled": true,
+  "tutorial_enabled": true,
+  "free_test_enabled": false,
+  "festival_enabled": false,
+  "support_username": "@hermes_vpn1",
+  "auto_backup_enabled": true,
+  "auto_backup_hours": 1,
+  "auto_backup_user_id": 1706395698
+}
