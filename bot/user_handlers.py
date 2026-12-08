@@ -16,7 +16,6 @@ from bot.database import (
     get_user_subscriptions,
     get_subscription,
     delete_subscription,
-    get_referrer,
     get_referral_count,
     get_referral_reward_count,
     get_coupon,
