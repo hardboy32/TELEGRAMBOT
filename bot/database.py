@@ -142,6 +142,15 @@ def init_db():
     """)
 
     cur.execute("""
+        CREATE TABLE IF NOT EXISTS subscription_alerts (
+            subscription_id INTEGER NOT NULL,
+            alert_key TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY(subscription_id, alert_key)
+        )
+    """)
+
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS tutorials (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             key TEXT UNIQUE NOT NULL,
@@ -2196,3 +2205,56 @@ def mark_invoice_paid(invoice_id, created_by=None, paid_amount=None):
     conn.close()
     return True
 
+
+
+def claim_subscription_alert(subscription_id, alert_key):
+    """Atomically claim a one-time notification for a subscription threshold."""
+    conn = get_connection()
+    cur = conn.execute(
+        """
+        INSERT OR IGNORE INTO subscription_alerts
+            (subscription_id, alert_key, created_at)
+        VALUES (?, ?, ?)
+        """,
+        (int(subscription_id), str(alert_key), now())
+    )
+    claimed = cur.rowcount == 1
+    conn.commit()
+    conn.close()
+    return claimed
+
+
+def clear_subscription_alerts(subscription_id):
+    conn = get_connection()
+    conn.execute(
+        "DELETE FROM subscription_alerts WHERE subscription_id = ?",
+        (int(subscription_id),)
+    )
+    conn.commit()
+    conn.close()
+
+
+def search_subscriptions(query, limit=20):
+    """Search local subscription links by username, service, Telegram ID or name."""
+    query = str(query or "").strip()
+    if not query:
+        return []
+    conn = get_connection()
+    like = f"%{query}%"
+    rows = conn.execute(
+        """
+        SELECT s.*, u.username AS telegram_username, u.first_name
+        FROM subscriptions s
+        LEFT JOIN users u ON u.id = s.user_id
+        WHERE s.username LIKE ? COLLATE NOCASE
+           OR s.service_name LIKE ? COLLATE NOCASE
+           OR CAST(s.user_id AS TEXT) = ?
+           OR u.username LIKE ? COLLATE NOCASE
+           OR u.first_name LIKE ? COLLATE NOCASE
+        ORDER BY s.id DESC
+        LIMIT ?
+        """,
+        (like, like, query, like, like, int(limit))
+    ).fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
