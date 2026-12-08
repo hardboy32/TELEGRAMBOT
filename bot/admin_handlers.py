@@ -2022,8 +2022,7 @@ def register(app, config):
                 f"🧾 سفارش: #{order_id}\n"
                 + (f"🎁 هدیه {bonus_percent}٪: {format_price(bonus)} تومان به کیف پول شما اضافه شد.\n"
                    f"💰 موجودی کیف پول: {format_price(get_wallet_balance(order['user_id']))} تومان\n\n" if bonus else "\n")
-                + ("⏳ در حال ساخت خودکار اکانت VPN و آماده‌سازی لینک اشتراک هستیم." if AliHappClient().configured
-                   else "⏳ سفارش تأیید شد؛ ادمین کانفیگ یا لینک اشتراک را ثبت می‌کند.")
+                + "⏳ در حال ساخت خودکار اکانت VPN و آماده‌سازی لینک اشتراک هستیم."
             )
         except Exception as e:
             print(f"Approve notification error: {e}")
@@ -2033,15 +2032,9 @@ def register(app, config):
                 f"✅ پرداخت سفارش #{order_id} تأیید شد. در حال ساخت اکانت در علی‌هاپ..."
             )
             # Provision immediately after payment approval; no second admin click.
-            query.data = f"admin_config_{order_id}"
-            await admin_config(client, query)
+            await _provision_approved_order(client, query, order_id)
             return
 
-        await query.message.reply_text(
-            f"✅ پرداخت سفارش #{order_id} تأیید شد.\n\n"
-            "کلید علی‌هاپ تنظیم نشده؛ کانفیگ را به‌صورت دستی ثبت کنید."
-        )
-        await query.answer("پرداخت تأیید شد.")
 
     # =========================================================
     # رد پرداخت
@@ -2157,23 +2150,11 @@ def register(app, config):
         await query.answer("سفارش بدون اطلاع مشتری حذف شد.")
 
     # =========================================================
-    # ثبت کانفیگ
+    # Automatic AliHapp provisioning after payment approval
+    # Internal function only; no separate admin button.
     # =========================================================
 
-    @app.on_callback_query(
-        filters.regex(r"^admin_config_\d+$")
-    )
-    async def admin_config(client, query):
-
-        if not admin(
-            query.from_user.id,
-            config
-        ):
-            return
-
-        order_id = int(
-            query.data.split("_")[-1]
-        )
+    async def _provision_approved_order(client, query, order_id):
 
         order = get_order(order_id)
 
