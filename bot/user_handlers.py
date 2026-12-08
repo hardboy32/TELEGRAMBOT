@@ -32,7 +32,12 @@ from bot.database import (
     get_setting,
     create_wallet_topup_invoice,
     get_wallet_balance,
-    get_wallet_transactions
+    get_wallet_transactions,
+    create_wallet_order,
+    refund_wallet_order,
+    is_partner,
+    save_subscription,
+    get_subscription_by_order
 )
 
 from bot.helpers import (
@@ -164,6 +169,90 @@ def _remember_receipt_target(user_id, order_id):
     else:
         # More than one order needs a receipt: force an explicit order choice.
         receipt_targets.pop(user_id, None)
+
+
+
+async def _finish_wallet_order(client, query, user_id, state, order_type):
+    if not AliHappClient().configured:
+        await query.answer("پرداخت کیف پول تا زمان فعال بودن اتصال علی‌هاپ در دسترس نیست.", show_alert=True)
+        return
+    service = (
+        {"id": None, "name": state.get("service_name"), "volume_gb": int(state.get("volume_gb") or 0),
+         "price": int(state.get("total_price") or 0)}
+        if state.get("volume_gb") else get_service(state.get("service_id"))
+    )
+    if not service:
+        await query.answer("سرویس پیدا نشد.", show_alert=True)
+        return
+    discount = int(state.get("discount") or 0)
+    coupon = state.get("coupon")
+    if is_partner(user_id):
+        discount = max(discount, 15)
+    if coupon:
+        coupon_obj = get_coupon(coupon)
+        if not coupon_obj:
+            coupon = None
+        else:
+            discount = max(discount, int(coupon_obj["percent"]))
+    _, final_price = calc(service["price"], discount)
+    try:
+        order_id = create_wallet_order(
+            user_id=user_id, service_id=service.get("id"),
+            service_name=service["name"], order_type=order_type,
+            username=state["username"], original_price=service["price"],
+            discount_percent=discount, final_price=final_price, coupon=coupon,
+            volume_gb=state.get("volume_gb") or service.get("volume_gb")
+        )
+    except ValueError as exc:
+        await query.answer(str(exc), show_alert=True)
+        return
+
+    await query.answer("پرداخت از کیف پول انجام شد.")
+    await query.message.reply_text(
+        f"✅ پرداخت سفارش #{order_id} انجام شد. در حال ساخت سرویس در علی‌هاپ..."
+    )
+    order = get_order(order_id)
+    alihapp = AliHappClient()
+    try:
+        username = str(order.get("username") or "").strip()
+        volume_gb = int(order.get("volume_gb") or 0)
+        if order_type == "renew":
+            api_user, subscription_url = await alihapp.renew_user(
+                username=username, add_volume_gb=volume_gb
+            )
+        else:
+            api_user = await alihapp.create_user(
+                username=username, volume_gb=volume_gb,
+                note=f"Hermes wallet order #{order_id}"
+            )
+            data = api_user.get("user", api_user) if isinstance(api_user, dict) else {}
+            subscription_url = (
+                data.get("subscription_url") or data.get("subscription_link")
+                or data.get("subscription") or ""
+            )
+        if not subscription_url:
+            raise AliHappError("لینک اشتراک از علی‌هاپ دریافت نشد.")
+        save_subscription(
+            user_id=user_id, order_id=order_id, service_name=order["service_name"],
+            username=username, subscription_url=subscription_url, config_text=None
+        )
+        await client.send_message(
+            user_id,
+            "🎉 سرویس شما با موفقیت فعال شد!\n\n"
+            f"🧾 سفارش: #{order_id}\n📦 سرویس: {html.escape(str(order['service_name']))}\n"
+            f"💾 حجم: {volume_gb}GB\n👤 نام کاربری: <code>{html.escape(username)}</code>\n\n"
+            f"🔗 لینک اشتراک:\n{html.escape(str(subscription_url))}",
+            parse_mode=enums.ParseMode.HTML
+        )
+    except Exception as exc:
+        print(f"Wallet order provisioning failed #{order_id}: {exc}")
+        refund_wallet_order(order_id, f"بازگشت وجه سفارش ناموفق: {str(exc)[:180]}")
+        await client.send_message(
+            user_id,
+            "❌ ساخت سرویس انجام نشد و مبلغ پرداختی به کیف پول شما برگشت داده شد.\n"
+            f"💰 موجودی فعلی: {format_price(get_wallet_balance(user_id))} تومان"
+        )
+    user_states.pop(user_id, None)
 
 
 def register(app, config):
@@ -1199,10 +1288,11 @@ def register(app, config):
             )
             return
 
+        partner_discount = 15 if is_partner(user_id) else 0
         user_states[user_id] = {
             "step": "username",
             "service_id": service_id,
-            "discount": 0
+            "discount": partner_discount
         }
 
         await query.message.reply_text(
@@ -1214,6 +1304,18 @@ def register(app, config):
         )
 
         await query.answer()
+
+    @app.on_callback_query(
+        filters.regex("^confirm_wallet_order$")
+    )
+    async def confirm_wallet_order(client, query):
+        user_id = query.from_user.id
+        state = user_states.get(user_id)
+        if not state or state.get("step") != "confirm":
+            await query.answer("سفارش منقضی شده است.", show_alert=True)
+            return
+        order_type = state.get("order_type", "buy")
+        await _finish_wallet_order(client, query, user_id, state, order_type)
 
     @app.on_callback_query(
         filters.regex("^confirm_order$")
@@ -1739,12 +1841,13 @@ def register(app, config):
             )
             return
 
+        partner_discount = 15 if is_partner(query.from_user.id) else 0
         user_states[query.from_user.id] = {
             "step": "renew_confirm",
             "subscription_id": sub_id,
             "service_id": service["id"],
             "username": sub["username"],
-            "discount": 0
+            "discount": partner_discount
         }
 
         await query.message.reply_text(
@@ -1773,6 +1876,17 @@ def register(app, config):
         )
 
         await query.answer()
+
+    @app.on_callback_query(
+        filters.regex("^confirm_wallet_renew$")
+    )
+    async def confirm_wallet_renew(client, query):
+        user_id = query.from_user.id
+        state = user_states.get(user_id)
+        if not state or state.get("step") != "renew_confirm":
+            await query.answer("درخواست تمدید منقضی شده است.", show_alert=True)
+            return
+        await _finish_wallet_order(client, query, user_id, state, "renew")
 
     @app.on_callback_query(
         filters.regex("^confirm_renew$")
