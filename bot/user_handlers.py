@@ -188,8 +188,10 @@ async def _finish_wallet_order(client, query, user_id, state, order_type):
          "price": int(state.get("total_price") or 0)}
         if state.get("volume_gb") else get_service(state.get("service_id"))
     )
-    if not service:
-        await query.answer("سرویس پیدا نشد.", show_alert=True)
+    if not service or (service.get("id") and not service.get("active")):
+        state.pop("wallet_processing", None)
+        user_states[user_id] = state
+        await query.answer("سرویس پیدا نشد یا غیرفعال شده است.", show_alert=True)
         return
     discount = int(state.get("discount") or 0)
     coupon = state.get("coupon")
@@ -478,7 +480,8 @@ def register(app, config):
             user_states[user_id] = {
                 "step": "pick_service",
                 "services_map": services_map,
-                "order_type": "buy"
+                "order_type": "buy",
+                "discount": 15 if is_partner(user_id) else 0
             }
 
             if prev.get("coupon"):
@@ -977,7 +980,7 @@ def register(app, config):
                 "order_type": "renew",
                 "username": username,
                 "services_map": services_map,
-                "discount": 0
+                "discount": 15 if is_partner(user_id) else 0
             }
 
             await message.reply_text(
@@ -1031,6 +1034,8 @@ def register(app, config):
                 return
             total = volume_gb * unit_price
             service = {"id": None, "name": f"حجم دلخواه {volume_gb}GB", "volume_gb": volume_gb, "price": total}
+            if is_partner(user_id):
+                state["discount"] = max(int(state.get("discount", 0) or 0), 15)
             state.update({"volume_gb": volume_gb, "unit_price": unit_price, "total_price": total, "service_name": service["name"]})
             state["step"] = "confirm" if state.get("order_type") == "renew" else "username"
             user_states[user_id] = state
