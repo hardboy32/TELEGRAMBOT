@@ -3660,7 +3660,7 @@ def register(app, config):
         await query.answer("ریست شد.")
 
 
-        @app.on_callback_query(filters.regex(r"^admin_uaddsub_\d+$"))
+    @app.on_callback_query(filters.regex(r"^admin_uaddsub_\d+$"))
     async def admin_user_addsub(client, query):
         if not admin(query.from_user.id, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
@@ -3671,7 +3671,7 @@ def register(app, config):
         )
 
 
-@app.on_callback_query(filters.regex(r"^admin_wallet_\d+$"))
+    @app.on_callback_query(filters.regex(r"^admin_wallet_\d+$"))
     async def admin_wallet_detail(client, query):
         if not admin(query.from_user.id, config):
             return
