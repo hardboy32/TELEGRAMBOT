@@ -46,16 +46,14 @@ class OrderCouponLifecycleTests(unittest.TestCase):
         self.assertEqual(self._coupon_used_count(), 0)
         self.assertFalse(database.reject_order(order_id))
 
-    def test_reopening_rejected_order_reserves_coupon_again(self):
+    def test_rejected_order_is_removed_and_coupon_reservation_released(self):
         order_id = self._create_coupon_order()
         self.assertTrue(database.reject_order(order_id))
 
-        self.assertTrue(database.update_order_status(order_id, "pending"))
-        self.assertEqual(self._coupon_used_count(), 1)
-
-        # The same order cannot reserve a second use while already pending.
-        self.assertTrue(database.update_order_status(order_id, "pending"))
-        self.assertEqual(self._coupon_used_count(), 1)
+        # Rejection permanently removes the order; it cannot be reopened.
+        self.assertIsNone(database.get_order(order_id))
+        self.assertFalse(database.update_order_status(order_id, "pending"))
+        self.assertEqual(self._coupon_used_count(), 0)
 
     def test_reopening_fails_if_coupon_capacity_was_taken(self):
         order_id = self._create_coupon_order()
