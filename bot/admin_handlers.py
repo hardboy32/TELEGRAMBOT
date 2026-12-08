@@ -80,7 +80,8 @@ from bot.database import (
     refund_wallet_order,
     add_partner,
     remove_partner,
-    get_partners
+    get_partners,
+    clear_subscription_alerts
 )
 
 
@@ -3228,6 +3229,7 @@ def register(app, config):
             return
         try:
             await AliHappClient().reset_user(sub["username"])
+            clear_subscription_alerts(sub_id)
             await query.answer("مصرف حجم در علی‌هاپ ریست شد.")
             query.data = f"admin_s_{sub_id}"
             await admin_sub_manage(client, query)
