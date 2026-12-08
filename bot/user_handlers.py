@@ -1011,6 +1011,35 @@ def register(app, config):
                 )
                 return
 
+            # Never allow a legacy-provider username into the payment flow.
+            alihapp = AliHappClient()
+            if not alihapp.configured:
+                await message.reply_text("❌ اتصال علی‌هاپ تنظیم نشده است؛ تمدید ممکن نیست.")
+                return
+            try:
+                remote_payload = await alihapp.get_user(username)
+                remote_user = _api_user_data(remote_payload)
+                if not remote_user or not remote_user.get("username"):
+                    await message.reply_text("❌ این نام کاربری در علی‌هاپ وجود ندارد و قابل تمدید نیست.")
+                    return
+            except AliHappError as exc:
+                error_text = str(exc).lower()
+                if "404" in error_text or "not found" in error_text:
+                    await message.reply_text(
+                        "❌ این حساب در علی‌هاپ پیدا نشد؛ احتمالاً متعلق به سرویس قبلی است و قابل تمدید نیست."
+                    )
+                else:
+                    await message.reply_text(
+                        "⚠️ وضعیت حساب در علی‌هاپ مشخص نشد. فعلاً پرداخت انجام ندهید و کمی بعد دوباره تلاش کنید."
+                    )
+                return
+            except Exception as exc:
+                print(f"AliHapp manual renewal pre-check failed: {exc}")
+                await message.reply_text(
+                    "⚠️ ارتباط با علی‌هاپ برقرار نشد. فعلاً پرداخت انجام ندهید و بعداً دوباره تلاش کنید."
+                )
+                return
+
             services = [s for s in get_services(True) if int(s.get("volume_gb") or 0) >= 10]
 
             services_map = {}
