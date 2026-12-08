@@ -2120,13 +2120,14 @@ def register(app, config):
                     )
                     group_name = "تمدید اشتراک موجود"
                 else:
-                    group_id, group_name = await alihapp.resolve_group(order.get("service_name"))
+                    group_ids, group_names = await alihapp.resolve_groups()
                     api_user = await alihapp.create_user(
                         username=username,
                         volume_gb=volume_gb,
-                        group_id=group_id,
+                        group_ids=group_ids,
                         note=f"Hermes order #{order_id}",
                     )
+                    group_name = "، ".join(group_names)
                     user_data = api_user.get("user", api_user) if isinstance(api_user, dict) else {}
                     subscription_url = (
                         user_data.get("subscription_url")
