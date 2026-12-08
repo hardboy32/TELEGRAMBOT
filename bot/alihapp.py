@@ -102,17 +102,53 @@ class AliHappClient:
     async def users(self):
         return await self.request("GET", "/users")
 
+    async def get_default_group_id(self):
+        """Resolve the single Hermes access group by its stable panel name."""
+        response = await self.request("GET", "/groups/simple?all=true")
+        if isinstance(response, dict):
+            groups = response.get("groups", response.get("items", response.get("data", [])))
+        else:
+            groups = response
+        if not isinstance(groups, list):
+            raise AliHappError("پاسخ فهرست گروه‌های علی‌هاپ معتبر نیست.")
+
+        matches = [
+            group for group in groups
+            if isinstance(group, dict)
+            and str(group.get("name", "")).strip().casefold() == "alihapp"
+        ]
+        if len(matches) != 1:
+            raise AliHappError(
+                "گروه alihapp در پنل علی‌هاپ پیدا نشد یا نام آن تکراری است؛ ساخت سرویس متوقف شد."
+            )
+        group_id = matches[0].get("id")
+        if not isinstance(group_id, int) or group_id <= 0:
+            raise AliHappError("شناسه گروه alihapp در پاسخ علی‌هاپ معتبر نیست.")
+
+        details = await self.request("GET", f"/group/{group_id}")
+        if not isinstance(details, dict):
+            raise AliHappError("جزئیات گروه alihapp از علی‌هاپ دریافت نشد.")
+        if details.get("is_disabled") is True:
+            raise AliHappError("گروه alihapp در پنل علی‌هاپ غیرفعال است.")
+        inbound_tags = details.get("inbound_tags")
+        if not isinstance(inbound_tags, list) or not inbound_tags:
+            raise AliHappError(
+                "گروه alihapp هیچ Inbound فعالی ندارد؛ ابتدا تنظیمات گروه را در پنل بررسی کنید."
+            )
+        return group_id
+
     async def get_user(self, username):
         return await self.request("GET", f"/user/{quote(str(username), safe='')}")
 
     async def create_user(self, username, volume_gb, expire=None, note=None):
-        # Hermes intentionally does not choose a location or group.
-        # An empty ProxyTable satisfies the UserCreate schema, but it does not
-        # assign group_ids; AliHapp must provide its own default-group behavior
-        # for the resulting account to receive usable hosts/configurations.
+        # The panel currently has one access group named "alihapp".
+        # Resolve its numeric ID from the API and explicitly assign it so the
+        # new user's subscription contains the group's configured hosts.
+        group_id = await self.get_default_group_id()
         payload = {
             "username": str(username),
             "proxy_settings": {},
+            "group_ids": [group_id],
             "data_limit": int(volume_gb) * 1024 ** 3,
             "data_limit_reset_strategy": "no_reset",
         }
