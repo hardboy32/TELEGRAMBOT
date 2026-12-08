@@ -1983,6 +1983,13 @@ def register(app, config):
             await query.answer("مشتری هنوز رسید این سفارش را ارسال نکرده است.", show_alert=True)
             return
 
+        if not AliHappClient().configured:
+            await query.answer(
+                "⛔ اتصال علی‌هاپ برقرار نیست؛ پرداخت را فعلاً تأیید نکنید تا وجه مشتری بدون سرویس نماند.",
+                show_alert=True
+            )
+            return
+
         if not approve_order(order_id, created_by=query.from_user.id):
             await query.answer("این سفارش قبلاً بررسی شده است.", show_alert=True)
             return
@@ -2260,19 +2267,10 @@ def register(app, config):
                 await query.answer("خطای ساخت سرویس", show_alert=True)
                 return
 
-        admin_states[
-            query.from_user.id
-        ] = {
-            "step": "config",
-            "order_id": order_id
-        }
-
-        await query.message.reply_text(
-            f"⚙️ ثبت کانفیگ سفارش #{order_id}\n\n"
-            "کلید API علی‌هاپ تنظیم نشده؛ لینک اشتراک یا کانفیگ را دستی ارسال کنید:"
+        await query.answer(
+            "⛔ اتصال علی‌هاپ تنظیم نشده است؛ ثبت دستی کانفیگ برای سفارش‌های جدید غیرفعال است.",
+            show_alert=True
         )
-
-        await query.answer()
 
     # =========================================================
     # مدیریت سرویس‌ها
