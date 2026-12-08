@@ -11,6 +11,7 @@ from bot.user_handlers import register as register_users
 from bot.admin_handlers import register as register_admin
 from bot.store_control import register as register_store_control
 from bot.service_management import register as register_service_management
+from bot.ali_admin import register as register_ali_admin
 
 from bot.remote_storage import (
     stop_storage,
@@ -330,6 +331,11 @@ async def main():
         )
 
         register_service_management(
+            app,
+            config
+        )
+
+        register_ali_admin(
             app,
             config
         )
