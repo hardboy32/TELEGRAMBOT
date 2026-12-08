@@ -1476,7 +1476,8 @@ def register(app, config):
             original_price=service["price"],
             discount_percent=discount,
             final_price=final_price,
-            coupon=coupon
+            coupon=coupon,
+            volume_gb=service["volume_gb"]
             )
         except ValueError as e:
             await query.answer(str(e), show_alert=True)
@@ -2046,11 +2047,18 @@ def register(app, config):
             await query.answer("⛔ تمدید فعلاً بسته است.", show_alert=True)
             return
 
-        service = get_service(
-            state["service_id"]
+        service = (
+            {
+                "id": None,
+                "name": state.get("service_name"),
+                "volume_gb": int(state.get("volume_gb") or 0),
+                "price": int(state.get("total_price") or 0),
+            }
+            if state.get("volume_gb")
+            else get_service(state.get("service_id"))
         )
 
-        if not service or not service.get("active"):
+        if not service or (service.get("id") and not service.get("active")):
             await query.answer(
                 "❌ سرویس پیدا نشد یا غیرفعال شده است.",
                 show_alert=True
