@@ -263,6 +263,41 @@ class AliHappClientTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(current_limit, 20 * 1024 ** 3)
 
+    async def test_create_user_assigns_the_alihapp_group(self):
+        client = AliHappClient(base_url="https://example.invalid/api", api_key="test-key")
+        calls = []
+
+        async def fake_request(method, path, *, payload=None):
+            calls.append((method, path, payload))
+            if path == "/groups/simple?all=true":
+                return {"groups": [{"id": 17, "name": "alihapp"}], "total": 1}
+            if path == "/group/17":
+                return {"id": 17, "name": "alihapp", "is_disabled": False, "inbound_tags": ["vless-443"]}
+            if path == "/user":
+                return {"username": "pari_12345", "subscription_url": "https://vpn.example/sub/pari"}
+            raise AssertionError(f"Unexpected API call: {method} {path}")
+
+        client.request = fake_request
+        await client.create_user("pari_12345", 10, note="Hermes order #1")
+
+        create_payload = next(payload for method, path, payload in calls if path == "/user")
+        self.assertEqual(create_payload["group_ids"], [17])
+        self.assertEqual(create_payload["data_limit"], 10 * 1024 ** 3)
+
+    async def test_create_user_refuses_disabled_or_empty_alihapp_group(self):
+        client = AliHappClient(base_url="https://example.invalid/api", api_key="test-key")
+
+        async def fake_request(method, path, *, payload=None):
+            if path == "/groups/simple?all=true":
+                return [{"id": 17, "name": "alihapp"}]
+            if path == "/group/17":
+                return {"id": 17, "name": "alihapp", "is_disabled": False, "inbound_tags": []}
+            raise AssertionError(f"Unexpected API call: {method} {path}")
+
+        client.request = fake_request
+        with self.assertRaisesRegex(Exception, "هیچ Inbound فعالی"):
+            await client.create_user("pari_12345", 10)
+
     async def test_create_user_sends_empty_proxy_table_and_byte_quota(self):
         client = AliHappClient(base_url="https://example.invalid/api", api_key="test-key")
         captured = {}
