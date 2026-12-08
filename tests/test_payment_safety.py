@@ -175,6 +175,28 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertTrue(database.record_successful_referral(100, 200, 2))
         self.assertEqual(database.get_referral_count(100), 1)
 
+    def test_customer_or_partner_can_own_multiple_independent_subscriptions(self):
+        database.add_partner(100, created_by=9)
+        self.assertTrue(database.is_partner(100))
+        subscription_ids = []
+        for index in range(3):
+            order_id = self._order()
+            subscription_ids.append(database.save_subscription(
+                user_id=100,
+                order_id=order_id,
+                service_name=f"Package {index + 1}",
+                username=f"customer_{index + 1}",
+                subscription_url=f"https://example.invalid/sub/customer_{index + 1}",
+                config_text=None
+            ))
+        self.assertEqual(len(set(subscription_ids)), 3)
+        subscriptions = database.get_user_subscriptions(100)
+        self.assertEqual(len(subscriptions), 3)
+        self.assertEqual(
+            {item["username"] for item in subscriptions},
+            {"customer_1", "customer_2", "customer_3"}
+        )
+
     def test_admin_can_delete_approved_order_and_linked_subscription(self):
         order_id = self._order()
         self.assertTrue(database.set_receipt(order_id, "photo-file-id"))
