@@ -10,7 +10,7 @@ from pyrogram.types import (
 )
 
 from bot.helpers import admin, format_price, save_config
-from bot.سرویس import (
+from bot.alihapp import (
     AliHappClient, AliHappError, extract_user_data, extract_subscription_url
 )
 from bot.keyboards import main_menu
@@ -2005,7 +2005,7 @@ def register(app, config):
         # When AliHapp is configured, provision the VPN user directly.
         # All provisioning must go through AliHapp; no legacy manual fallback.
         alihapp = AliHappClient()
-        if سرویس.configured:
+        if alihapp.configured:
             try:
                 service = get_service(order.get("service_id")) if order.get("service_id") else None
                 volume_gb = int(order.get("volume_gb") or (service or {}).get("volume_gb") or 0)
@@ -2014,13 +2014,13 @@ def register(app, config):
                     raise AliHappError("حجم سرویس یا نام کاربری سفارش معتبر نیست.")
 
                 if str(order.get("order_type") or "buy").lower() == "renew":
-                    api_user, subscription_url = await سرویس.renew_user(
+                    api_user, subscription_url = await alihapp.renew_user(
                         username=username,
                         add_volume_gb=volume_gb,
                     )
                     group_name = "تمدید اشتراک موجود"
                 else:
-                    api_user = await سرویس.create_user(
+                    api_user = await alihapp.create_user(
                         username=username,
                         volume_gb=volume_gb,
                         note=f"Hermes order #{order_id}",
@@ -3027,14 +3027,14 @@ def register(app, config):
             username = str(order.get("username") or "").strip()
             if order.get("status") == "approved" and username:
                 alihapp = AliHappClient()
-                if not سرویس.configured:
+                if not alihapp.configured:
                     await query.answer(
                         "برای حذف امن این سفارش، ابتدا اتصال سرویس را فعال کنید.",
                         show_alert=True
                     )
                     return
                 try:
-                    remote_user = await سرویس.get_user(username)
+                    remote_user = await alihapp.get_user(username)
                     if remote_user:
                         await query.answer(
                             "این نام کاربری هنوز در سرویس وجود دارد؛ ابتدا اکانت را از سرویس حذف کنید.",
