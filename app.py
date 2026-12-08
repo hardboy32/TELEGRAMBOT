@@ -211,6 +211,11 @@ async def main():
             if value:
                 set_setting(key, value)
 
+        if not config.get("payment_card") or not config.get("payment_name"):
+            raise RuntimeError(
+                "اطلاعات پرداخت تنظیم نشده است. متغیرهای خصوصی PAYMENT_CARD و PAYMENT_NAME را در هاست وارد کنید."
+            )
+
         # save_config filters private values, ensuring the local config file
         # is scrubbed after any legacy restore/migration.
         save_config(config)
