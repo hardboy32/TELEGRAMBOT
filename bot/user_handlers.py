@@ -825,7 +825,7 @@ def register(app, config):
                 user_states.pop(user_id, None)
                 return
 
-            discount = 0
+            discount = 15 if is_partner(user_id) else 0
             coupon = None
 
             saved = user_states.get(user_id) or {}
@@ -846,7 +846,12 @@ def register(app, config):
 
             if state.get("coupon"):
                 new_state["coupon"] = state["coupon"]
-                new_state["discount"] = state.get("discount", 0)
+                new_state["discount"] = max(
+                    int(state.get("discount", 0) or 0),
+                    15 if is_partner(user_id) else 0
+                )
+            elif is_partner(user_id):
+                new_state["discount"] = 15
 
             # اگر از تمدید آمده و نام کاربری از قبل هست، مستقیم برو تأیید
             if state.get("username") and state.get("order_type") == "renew":
@@ -876,7 +881,7 @@ def register(app, config):
             await message.reply_text(
                 f"📦 سرویس: {service['name']}\n"
                 f"💾 حجم: {service['volume_gb']}GB\n"
-                f"💰 قیمت: {format_price(service['price'])} تومان\n"
+                f"💰 قیمت: {format_price(calc(service['price'], new_state.get('discount', 0))[1])} تومان" + ("\n🤝 تخفیف همکار: ۱۵٪" if new_state.get("discount") else "") + "\n"
                 f"{_customer_balance_text(user_id)}\n\n"
                 "👤 حالا نام کاربری دلخواه خود را ارسال کنید:\n"
                 "(بدون @ — یا «❌ لغو سفارش»)",
@@ -1298,7 +1303,7 @@ def register(app, config):
         await query.message.reply_text(
             f"📦 سرویس انتخاب شد: {service['name']}\n"
             f"💾 حجم: {service['volume_gb']}GB\n"
-            f"💰 قیمت: {format_price(service['price'])} تومان\n"
+            f"💰 قیمت: {format_price(calc(service['price'], new_state.get('discount', 0))[1])} تومان" + ("\n🤝 تخفیف همکار: ۱۵٪" if new_state.get("discount") else "") + "\n"
             f"{_customer_balance_text(user_id)}\n\n"
             "👤 حالا نام کاربری دلخواه خود را ارسال کنید:"
         )
