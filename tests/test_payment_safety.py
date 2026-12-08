@@ -210,6 +210,18 @@ class AliHappClientTests(unittest.IsolatedAsyncioTestCase):
             "https://vpn.example/sub/customer"
         )
 
+    def test_extract_subscription_url_keeps_parent_fields_when_user_is_nested(self):
+        payload = {
+            "data": {
+                "user": {"username": "customer"},
+                "subscription_url": "https://vpn.example/sub/customer"
+            }
+        }
+        self.assertEqual(
+            extract_subscription_url(payload),
+            "https://vpn.example/sub/customer"
+        )
+
     def test_extract_subscription_url_accepts_link_object(self):
         payload = {
             "result": {
