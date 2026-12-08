@@ -1,21 +1,49 @@
 import asyncio
+from datetime import datetime, timezone
 
 from bot.alihapp import AliHappClient, AliHappError, extract_user_data
 from bot.database import (
     get_active_subscriptions,
-    get_low_volume_warned,
-    set_low_volume_warned,
-    reset_low_volume_warning,
+    claim_subscription_alert,
+    release_subscription_alert,
 )
 
 
 _monitor_task = None
 CHECK_INTERVAL_SECONDS = 3600
 _BYTES_PER_GB = 1024 ** 3
+TRAFFIC_THRESHOLDS = (20, 10, 5)
+
+
+def select_traffic_threshold(remaining_percent):
+    """Return the next useful threshold; avoid sending three alerts at once."""
+    try:
+        percent = float(remaining_percent)
+    except (TypeError, ValueError):
+        return None
+    crossed = [threshold for threshold in TRAFFIC_THRESHOLDS if percent <= threshold]
+    return min(crossed) if crossed else None
+
+
+def _parse_expire(value):
+    if value in (None, "", 0, "0"):
+        return None
+    try:
+        if isinstance(value, (int, float)) or str(value).isdigit():
+            return datetime.fromtimestamp(int(value), tz=timezone.utc)
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).astimezone(timezone.utc)
+    except (ValueError, TypeError, OSError, OverflowError):
+        return None
+
+
+def _format_remaining(limit, used):
+    if limit <= 0:
+        return "نامحدود"
+    return f"{max(0, limit - used) / _BYTES_PER_GB:.2f} GB"
 
 
 async def get_subscription_info(username):
-    """Read live traffic from AliHapp; subscription URLs are never scraped."""
+    """Read live traffic and expiry directly from AliHapp."""
     username = str(username or "").strip()
     if not username:
         return {"success": False, "message": "نام کاربری ثبت نشده است."}
@@ -32,40 +60,36 @@ async def get_subscription_info(username):
 
         limit = int(user.get("data_limit") or 0)
         used = int(user.get("used_traffic") or 0)
-        if limit <= 0:
-            remaining = "نامحدود"
-        else:
-            remaining_bytes = max(0, limit - used)
-            remaining = f"{remaining_bytes / _BYTES_PER_GB:.2f} GB"
-
+        remaining = max(0, limit - used) if limit > 0 else None
+        remaining_percent = (remaining / limit * 100) if limit > 0 else None
         return {
             "success": True,
             "username": user.get("username") or username,
             "status": user.get("status"),
-            "remaining": remaining,
+            "data_limit": limit,
+            "used_traffic": used,
+            "remaining_bytes": remaining,
+            "remaining_percent": remaining_percent,
+            "remaining": _format_remaining(limit, used),
+            "expire": user.get("expire"),
         }
     except (AliHappError, TypeError, ValueError) as exc:
         return {"success": False, "message": str(exc)}
     except Exception as exc:
-        print(f"AliHapp low-volume lookup failed for {username}: {exc}")
+        print(f"AliHapp subscription lookup failed for {username}: {exc}")
         return {"success": False, "message": "خطا در دریافت اطلاعات از علی‌هاپ."}
 
 
-def remaining_less_than_one_gb(remaining, threshold_gb=1):
-    if not remaining or str(remaining).strip() == "نامحدود":
+async def _send_once(client, user_id, subscription_id, alert_key, message):
+    if not claim_subscription_alert(subscription_id, alert_key):
         return False
-
-    text = str(remaining).lower().replace(",", "").strip()
     try:
-        if "gb" in text:
-            number = float(text.replace("gb", "").strip())
-            return number < float(threshold_gb)
-        if "mb" in text:
-            number = float(text.replace("mb", "").strip())
-            return number < float(threshold_gb) * 1024
-    except (TypeError, ValueError):
-        pass
-    return False
+        await client.send_message(user_id, message)
+        return True
+    except Exception as exc:
+        release_subscription_alert(subscription_id, alert_key)
+        print(f"Hermes alert delivery failed for user {user_id}, {alert_key}: {exc}")
+        return False
 
 
 async def check_low_volume_once(client, config):
@@ -73,51 +97,76 @@ async def check_low_volume_once(client, config):
         return
 
     subscriptions = get_active_subscriptions()
-    low_users = {}
-    failed_users = set()
-
     for subscription in subscriptions:
         user_id = subscription["user_id"]
-        result = await get_subscription_info(subscription.get("username"))
+        sub_id = subscription["id"]
+        username = subscription.get("username")
+        result = await get_subscription_info(username)
         if not result.get("success"):
-            failed_users.add(user_id)
+            print(f"Hermes monitor could not inspect {username}: {result.get('message')}")
             continue
 
-        remaining = result.get("remaining")
-        if remaining_less_than_one_gb(remaining, config.get("low_volume_gb", 1)):
-            low_users.setdefault(user_id, []).append({
-                "username": subscription.get("username") or "نامشخص",
-                "service_name": subscription.get("service_name") or "اشتراک",
-                "remaining": remaining or "نامشخص",
-            })
+        remaining_percent = result.get("remaining_percent")
+        if (config.get("low_volume_notification_enabled", True)
+                and remaining_percent is not None):
+            threshold = select_traffic_threshold(remaining_percent)
+            if threshold is not None:
+                # Mark all higher thresholds as passed, but send only the
+                # closest threshold. This avoids a burst of 20/10/5% alerts
+                # when the first poll finds an account already nearly empty.
+                keys = [f"traffic_{item}" for item in TRAFFIC_THRESHOLDS if item >= threshold]
+                new_keys = []
+                for key in keys:
+                    if claim_subscription_alert(sub_id, key):
+                        new_keys.append(key)
+                if new_keys:
+                    message = (
+                        "⚠️ هشدار کاهش حجم اشتراک\n\n"
+                        f"📦 سرویس: {subscription.get('service_name') or 'VPN'}\n"
+                        f"👤 نام کاربری: {username}\n"
+                        f"💾 حجم باقی‌مانده: {result.get('remaining')}\n"
+                        f"📉 کمتر از {threshold}٪ حجم اولیه باقی مانده است.\n\n"
+                        "برای تمدید سرویس می‌توانید از منوی ربات اقدام کنید."
+                    )
+                    try:
+                        await client.send_message(user_id, message)
+                    except Exception as exc:
+                        for key in new_keys:
+                            release_subscription_alert(sub_id, key)
+                        print(f"Hermes traffic alert failed for {user_id}/{username}: {exc}")
 
-    user_ids = {item["user_id"] for item in subscriptions}
-    for user_id in user_ids:
-        low_items = low_users.get(user_id, [])
-        if not low_items:
-            if user_id not in failed_users:
-                reset_low_volume_warning(user_id)
-            continue
-
-        if (not config.get("low_volume_notification_enabled", False)
-                or get_low_volume_warned(user_id)):
-            continue
-
-        details = "\n".join(
-            f"• {item['service_name']} ({item['username']}): {item['remaining']}"
-            for item in low_items
-        )
-        try:
-            await client.send_message(
-                user_id,
-                "⚠️ هشدار کاهش حجم اشتراک\n\n"
-                + details
-                + "\n\nحجم باقی‌مانده یکی از اشتراک‌های شما کمتر از "
-                f"{config.get('low_volume_gb', 1)} گیگابایت است."
-            )
-            set_low_volume_warned(user_id)
-        except Exception as exc:
-            print(f"Hermes low-volume notification failed for {user_id}: {exc}")
+        if config.get("expiry_notification_enabled", True):
+            expire = _parse_expire(result.get("expire"))
+            if expire:
+                seconds_left = (expire - datetime.now(timezone.utc)).total_seconds()
+                if seconds_left <= 0:
+                    key = "expiry_expired"
+                    message = (
+                        "⛔ اشتراک VPN شما منقضی شده است.\n\n"
+                        f"👤 نام کاربری: {username}\n"
+                        "برای تمدید از منوی ربات اقدام کنید."
+                    )
+                elif seconds_left <= 86400:
+                    key = "expiry_1d"
+                    message = (
+                        "⏰ کمتر از ۲۴ ساعت تا پایان اشتراک شما باقی مانده است.\n\n"
+                        f"👤 نام کاربری: {username}\n"
+                        f"📅 تاریخ انقضا: {expire.astimezone().strftime('%Y/%m/%d %H:%M')}\n"
+                        "برای تمدید از منوی ربات اقدام کنید."
+                    )
+                elif seconds_left <= 3 * 86400:
+                    key = "expiry_3d"
+                    message = (
+                        "⏰ سه روز یا کمتر تا پایان اشتراک شما باقی مانده است.\n\n"
+                        f"👤 نام کاربری: {username}\n"
+                        f"📅 تاریخ انقضا: {expire.astimezone().strftime('%Y/%m/%d %H:%M')}\n"
+                        "برای تمدید از منوی ربات اقدام کنید."
+                    )
+                else:
+                    key = None
+                    message = None
+                if key:
+                    await _send_once(client, user_id, sub_id, key, message)
 
 
 async def _monitor_loop(client, config):
@@ -143,7 +192,7 @@ def start_hermes_monitor(client, config):
     if _monitor_task and not _monitor_task.done():
         return
     _monitor_task = asyncio.create_task(_monitor_loop(client, config))
-    print("Hermes subscription monitor started (hourly AliHapp API checks).")
+    print("Hermes subscription monitor started (hourly traffic and expiry checks).")
 
 
 async def stop_hermes_monitor():
