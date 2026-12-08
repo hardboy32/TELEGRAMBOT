@@ -121,11 +121,11 @@ async def _live_subscription_details(sub):
     username = str(sub.get('username') or '').strip()
     if not username: return None, None, 'نام کاربری این اشتراک ثبت نشده است.'
     api = AliHappClient()
-    if not api.configured: return None, None, 'کلید اتصال علی‌هاپ تنظیم نشده است.'
+    if not api.configured: return None, None, 'اتصال سرویس در دسترس نیست.'
     try:
         raw = await api.get_user(username)
         user = _api_user_data(raw)
-        if not user: return None, None, 'اطلاعات این کاربر از علی‌هاپ دریافت نشد.'
+        if not user: return None, None, 'اطلاعات اشتراک دریافت نشد.'
         limit = int(user.get('data_limit') or 0)
         used = int(user.get('used_traffic') or 0)
         left = max(0, limit - used) if limit > 0 else None
@@ -145,7 +145,7 @@ async def _live_subscription_details(sub):
     except AliHappError as exc: return None, None, str(exc)
     except Exception as exc:
         print(f"AliHapp status lookup error for {username}: {exc}")
-        return None, None, 'خطای پیش‌بینی‌نشده هنگام دریافت وضعیت از علی‌هاپ.'
+        return None, None, 'خطای موقت هنگام دریافت وضعیت اشتراک.'
 
 from bot.messages import (
     welcome,
@@ -625,17 +625,18 @@ def register(app, config):
                 await message.reply_text("📊 اشتراک فعالی ندارید.")
                 return
             if not AliHappClient().configured:
-                await message.reply_text("⛔ اتصال علی‌هاپ تنظیم نشده است؛ وضعیت لحظه‌ای در دسترس نیست.", reply_markup=_menu(config, user_id))
+                await message.reply_text("⛔ دریافت وضعیت لحظه‌ای فعلاً در دسترس نیست.", reply_markup=_menu(config, user_id))
                 return
-            await message.reply_text("⏳ در حال دریافت وضعیت سرویس‌ها از علی‌هاپ...")
+            await message.reply_text("⏳ در حال دریافت وضعیت اشتراک‌ها...")
             for sub in subscriptions:
                 details, url, error = await _live_subscription_details(sub)
                 if error:
                     body = f"📦 {html.escape(str(sub.get('service_name') or 'VPN'))}\n👤 <code>{html.escape(str(sub.get('username') or ''))}</code>\n❌ دریافت اطلاعات ناموفق بود: {html.escape(error)}"
                 else:
                     body = details
-                buttons = [[InlineKeyboardButton("🔗 باز کردن لینک اشتراک", url=url)]] if url else []
-                await message.reply_text(body, parse_mode=enums.ParseMode.HTML, reply_markup=InlineKeyboardMarkup(buttons) if buttons else None)
+                subscription_id = int(sub.get("id") or 0)
+                markup = _subscription_delivery_keyboard(subscription_id, url) if subscription_id and url else None
+                await message.reply_text(body, parse_mode=enums.ParseMode.HTML, reply_markup=markup)
             return
 
         if text == "👥 دعوت دوستان":
@@ -1003,7 +1004,7 @@ def register(app, config):
                 text_out = (
                     f"📦 {html.escape(str(sub['service_name']))}\n"
                     f"👤 <code>{html.escape(str(sub['username']))}</code>\n"
-                    f"⚠️ دریافت وضعیت از علی‌هاپ ناموفق بود: {html.escape(live_error)}"
+                    f"⚠️ دریافت وضعیت اشتراک ناموفق بود: {html.escape(live_error)}"
                 )
             else:
                 text_out = live_text
@@ -1912,7 +1913,7 @@ def register(app, config):
                 '📦 اطلاعات اشتراک\n\n'
                 f"📦 سرویس: {html.escape(str(sub.get('service_name') or 'VPN'))}\n"
                 f"👤 نام کاربری: <code>{html.escape(str(sub.get('username') or ''))}</code>\n"
-                f"⚠️ دریافت وضعیت از علی‌هاپ ناموفق بود: {html.escape(live_error)}"
+                f"⚠️ دریافت وضعیت اشتراک ناموفق بود: {html.escape(live_error)}"
             )
         url = live_url or sub.get('subscription_url')
         await query.message.reply_text(
