@@ -70,9 +70,7 @@ from bot.alihapp import (
 )
 
 def _api_user_data(payload):
-    if not isinstance(payload, dict): return {}
-    user = payload.get('user', payload)
-    return user if isinstance(user, dict) else {}
+    return extract_user_data(payload)
 
 def _format_traffic(value):
     try: amount = max(0, int(value or 0))
