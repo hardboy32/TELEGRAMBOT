@@ -147,7 +147,7 @@ class AliHappClient:
     async def get_user(self, username):
         return await self.request("GET", f"/user/{quote(str(username), safe='')}")
 
-    async def create_user(self, username, volume_gb, expire=None, note=None):
+    async def create_user(self, username, volume_gb=None, expire=None, note=None, data_limit_bytes=None):
         # The panel currently has one access group named "alihapp".
         # Resolve its numeric ID from the API and explicitly assign it so the
         # new user's subscription contains the group's configured hosts.
@@ -156,7 +156,7 @@ class AliHappClient:
             "username": str(username),
             "proxy_settings": {},
             "group_ids": [group_id],
-            "data_limit": int(volume_gb) * 1024 ** 3,
+            "data_limit": int(data_limit_bytes) if data_limit_bytes is not None else int(volume_gb) * 1024 ** 3,
             "data_limit_reset_strategy": "no_reset",
         }
         if expire is not None:
