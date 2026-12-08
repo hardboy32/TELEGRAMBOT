@@ -69,7 +69,11 @@ class AliHappClient:
         # Hermes only creates the account and sets its traffic quota.
         payload = {
             "username": str(username),
+            # PasarGuard's UserCreate schema expects proxy_settings.
+            # An empty object lets the panel apply its own protocol defaults.
+            "proxy_settings": {},
             "data_limit": int(volume_gb) * 1024 ** 3,
+            "data_limit_reset_strategy": "no_reset",
         }
         if expire is not None:
             payload["expire"] = int(expire)
