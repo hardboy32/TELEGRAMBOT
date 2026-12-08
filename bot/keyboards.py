@@ -102,7 +102,7 @@ def main_menu(config, is_admin=False):
 
     if config.get(
         "free_test_enabled",
-        False
+        True
     ):
         buttons.append(
             KeyboardButton("🎁 تست رایگان")
