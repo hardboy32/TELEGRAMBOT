@@ -967,10 +967,15 @@ def get_active_subscriptions():
     """Return active subscriptions with their owner IDs for background checks."""
     conn = get_connection()
     rows = conn.execute("""
-        SELECT * FROM subscriptions
-        WHERE status = 'active' AND subscription_url IS NOT NULL
-          AND TRIM(subscription_url) != ''
-        ORDER BY user_id, id
+        SELECT s.* FROM subscriptions s
+        WHERE s.status = 'active' AND s.subscription_url IS NOT NULL
+          AND TRIM(s.subscription_url) != ''
+          AND s.id = (
+              SELECT MAX(s2.id) FROM subscriptions s2
+              WHERE s2.user_id = s.user_id AND s2.username = s.username
+                AND s2.status = 'active'
+          )
+        ORDER BY s.user_id, s.id
     """).fetchall()
     conn.close()
     return [dict(row) for row in rows]
@@ -2258,3 +2263,13 @@ def search_subscriptions(query, limit=20):
     ).fetchall()
     conn.close()
     return [dict(row) for row in rows]
+
+def release_subscription_alert(subscription_id, alert_key):
+    """Release an alert claim after Telegram delivery fails so it can retry."""
+    conn = get_connection()
+    conn.execute(
+        "DELETE FROM subscription_alerts WHERE subscription_id = ? AND alert_key = ?",
+        (int(subscription_id), str(alert_key))
+    )
+    conn.commit()
+    conn.close()
