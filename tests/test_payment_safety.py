@@ -16,7 +16,7 @@ class SubscriptionQrTests(unittest.TestCase):
         from bot.user_handlers import _subscription_qr_file
 
         qr_file = _subscription_qr_file("https://vpn.example/sub/pari_12345")
-        self.assertEqual(qr_file.read(8), b"\\x89PNG\\r\\n\\x1a\\n")
+        self.assertEqual(qr_file.read(8), bytes([137, 80, 78, 71, 13, 10, 26, 10]))
         qr_file.close()
 
     def test_subscription_qr_rejects_non_http_links(self):
