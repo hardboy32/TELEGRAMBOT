@@ -1935,14 +1935,20 @@ def create_wallet_order(user_id, service_id, service_name, order_type, username,
 
 
 def refund_wallet_order(order_id, reason="بازگشت وجه به‌دلیل ناموفق بودن ساخت سرویس"):
+    """Credit a failed, already-paid order to the wallet exactly once.
+
+    Works for both wallet-paid orders (reversing the debit) and card-paid
+    orders (issuing wallet credit). The unique wallet reference index makes
+    retries idempotent.
+    """
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("BEGIN IMMEDIATE")
     order = cur.execute(
-        "SELECT user_id, expected_total, payment_method, coupon FROM orders WHERE id = ?",
+        "SELECT user_id, expected_total, payment_method, coupon, status FROM orders WHERE id = ?",
         (order_id,)
     ).fetchone()
-    if not order or order["payment_method"] != "wallet":
+    if not order or order["status"] not in ("approved", "completed"):
         conn.rollback()
         conn.close()
         return False
