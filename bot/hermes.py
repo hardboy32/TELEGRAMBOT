@@ -1,6 +1,6 @@
 import asyncio
 
-from bot.alihapp import AliHappClient, AliHappError
+from bot.alihapp import AliHappClient, AliHappError, extract_user_data
 from bot.database import (
     get_active_subscriptions,
     get_low_volume_warned,
@@ -26,7 +26,7 @@ async def get_subscription_info(username):
 
     try:
         payload = await api.get_user(username)
-        user = payload.get("user", payload) if isinstance(payload, dict) else {}
+        user = extract_user_data(payload)
         if not isinstance(user, dict) or not user:
             return {"success": False, "message": "اطلاعات کاربر از علی‌هاپ دریافت نشد."}
 
