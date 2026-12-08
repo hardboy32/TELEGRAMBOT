@@ -298,11 +298,15 @@ class AliHappClientTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Exception, "هیچ Inbound فعالی"):
             await client.create_user("pari_12345", 10)
 
-    async def test_create_user_sends_empty_proxy_table_and_byte_quota(self):
+    async def test_create_user_sends_group_proxy_table_and_byte_quota(self):
         client = AliHappClient(base_url="https://example.invalid/api", api_key="test-key")
         captured = {}
 
         async def fake_request(method, path, *, payload=None):
+            if path == "/groups/simple?all=true":
+                return {"groups": [{"id": 17, "name": "alihapp"}], "total": 1}
+            if path == "/group/17":
+                return {"id": 17, "name": "alihapp", "is_disabled": False, "inbound_tags": ["vless-443"]}
             captured.update({"method": method, "path": path, "payload": payload})
             return {"username": "customer"}
 
@@ -313,6 +317,7 @@ class AliHappClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(captured["path"], "/user")
         self.assertEqual(captured["payload"]["username"], "customer")
         self.assertEqual(captured["payload"]["proxy_settings"], {})
+        self.assertEqual(captured["payload"]["group_ids"], [17])
         self.assertEqual(captured["payload"]["data_limit"], 20 * 1024 ** 3)
         self.assertEqual(captured["payload"]["data_limit_reset_strategy"], "no_reset")
 
