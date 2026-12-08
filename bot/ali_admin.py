@@ -101,7 +101,7 @@ def _home_keyboard():
         [InlineKeyboardButton("📊 آمار هرمس", callback_data="ali_admin_stats")],
         [InlineKeyboardButton("🖥 وضعیت سرورها", callback_data="ali_admin_nodes")],
         [InlineKeyboardButton("👥 افزایش حجم گروهی", callback_data="ali_admin_bulk_start")],
-        [InlineKeyboardButton("🧩 بررسی گروه alihapp", callback_data="ali_admin_group")],
+        [InlineKeyboardButton("🧩 بررسی تنظیمات اتصال", callback_data="ali_admin_group")],
         [InlineKeyboardButton("⬅️ پنل مدیریت", callback_data="admin_home")],
     ])
 
