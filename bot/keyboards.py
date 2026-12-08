@@ -157,7 +157,7 @@ def join_keyboard(channel):
     )
 
 
-def services_reply_keyboard(services):
+def services_reply_keyboard(services, include_custom=False):
 
     rows = []
 
@@ -171,6 +171,9 @@ def services_reply_keyboard(services):
                 )
             ]
         )
+
+    if include_custom:
+        rows.append([KeyboardButton("✏️ انتخاب حجم دلخواه")])
 
     rows.append(
         [
