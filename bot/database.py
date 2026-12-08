@@ -2273,3 +2273,31 @@ def release_subscription_alert(subscription_id, alert_key):
     )
     conn.commit()
     conn.close()
+
+def update_subscriptions_status_by_username(username, status):
+    conn = get_connection()
+    conn.execute(
+        """
+        UPDATE subscriptions
+        SET status = ?, updated_at = ?
+        WHERE LOWER(username) = LOWER(?)
+        """,
+        (str(status), now(), str(username))
+    )
+    conn.commit()
+    conn.close()
+
+
+def clear_subscription_alerts_by_username(username):
+    conn = get_connection()
+    conn.execute(
+        """
+        DELETE FROM subscription_alerts
+        WHERE subscription_id IN (
+            SELECT id FROM subscriptions WHERE LOWER(username) = LOWER(?)
+        )
+        """,
+        (str(username),)
+    )
+    conn.commit()
+    conn.close()
