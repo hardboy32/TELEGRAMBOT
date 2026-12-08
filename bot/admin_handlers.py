@@ -72,6 +72,8 @@ from bot.database import (
     set_setting,
     get_setting,
     get_wallet_balance,
+    get_wallet_transactions,
+    adjust_wallet_balance,
     refund_wallet_order,
     add_partner,
     remove_partner,
@@ -484,7 +486,11 @@ def user_detail_keyboard(user_id):
             ],
             [
                 InlineKeyboardButton(
-                    "💰 حساب بدهی/طلب",
+                    "💰 کیف پول",
+                    callback_data=f"admin_wallet_{user_id}"
+                ),
+                InlineKeyboardButton(
+                    "📒 حساب بدهی/طلب",
                     callback_data=f"admin_ledger_{user_id}"
                 )
             ],
@@ -3728,6 +3734,113 @@ def register(app, config):
         )
         await query.answer()
 
+
+    @app.on_callback_query(filters.regex(r"^admin_wallet_\d+$"))
+    async def admin_wallet_detail(client, query):
+        if not admin(query.from_user.id, config):
+            return
+        target_id = int(query.data.rsplit("_", 1)[1])
+        balance = get_wallet_balance(target_id)
+        transactions = get_wallet_transactions(target_id, 20)
+        lines = [
+            f"💰 کیف پول کاربر <code>{target_id}</code>",
+            "",
+            f"💵 موجودی فعلی: <b>{format_price(balance)} تومان</b>",
+        ]
+        if transactions:
+            lines.extend(["", "📜 آخرین تراکنش‌ها:"])
+            for item in transactions:
+                amount = int(item["amount"])
+                sign = "+" if amount > 0 else "−"
+                lines.append(
+                    f"{sign}{format_price(abs(amount))} تومان | "
+                    f"{html.escape(str(item['description']))} | {item['created_at']}"
+                )
+        else:
+            lines.extend(["", "هنوز تراکنشی ثبت نشده است."])
+        await query.message.edit_text(
+            "\n".join(lines),
+            parse_mode=enums.ParseMode.HTML,
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("➕➖ اصلاح موجودی با ثبت دلیل", callback_data=f"admin_wallet_adjust_{target_id}")],
+                [InlineKeyboardButton("⬅️ بازگشت به کاربر", callback_data=f"admin_user_{target_id}")]
+            ])
+        )
+        await query.answer()
+
+    @app.on_callback_query(filters.regex(r"^admin_wallet_adjust_\d+$"))
+    async def admin_wallet_adjust_start(client, query):
+        if not admin(query.from_user.id, config):
+            return
+        target_id = int(query.data.rsplit("_", 1)[1])
+        admin_states[query.from_user.id] = {
+            "step": "wallet_adjust_amount",
+            "target_id": target_id,
+        }
+        await query.message.reply_text(
+            "مبلغ تغییر موجودی را به تومان وارد کنید.\n"
+            "برای افزایش عدد مثبت و برای کسر عدد منفی بفرستید.\n"
+            "مثال: 50000 یا -20000"
+        )
+        await query.answer()
+
+    @app.on_message(filters.private & filters.text, group=-10)
+    async def admin_wallet_adjust_input(client, message):
+        user_id = message.from_user.id
+        if not admin(user_id, config):
+            return
+        state = admin_states.get(user_id) or {}
+        step = state.get("step")
+        if step not in ("wallet_adjust_amount", "wallet_adjust_reason"):
+            return
+
+        text = (message.text or "").strip()
+        if step == "wallet_adjust_amount":
+            try:
+                amount = int(text.replace(",", "").replace("٬", "").replace("تومان", "").strip())
+                if amount == 0:
+                    raise ValueError
+            except ValueError:
+                await message.reply_text("❌ مبلغ معتبر نیست. عدد مثبت برای افزایش یا منفی برای کسر وارد کنید.")
+                raise StopPropagation
+            state["amount"] = amount
+            state["step"] = "wallet_adjust_reason"
+            admin_states[user_id] = state
+            await message.reply_text("📝 دلیل این تغییر موجودی را بنویسید. این توضیح در سوابق مالی ثبت می‌شود:")
+            raise StopPropagation
+
+        reason = text.strip()
+        if len(reason) < 3:
+            await message.reply_text("❌ دلیل باید حداقل ۳ نویسه باشد. دوباره بنویسید:")
+            raise StopPropagation
+        target_id = int(state["target_id"])
+        amount = int(state["amount"])
+        try:
+            adjust_wallet_balance(target_id, amount, reason, user_id)
+        except Exception as exc:
+            admin_states.pop(user_id, None)
+            await message.reply_text(f"❌ ثبت تغییر موجودی انجام نشد: {exc}")
+            raise StopPropagation
+        admin_states.pop(user_id, None)
+        balance = get_wallet_balance(target_id)
+        await message.reply_text(
+            f"✅ تغییر موجودی ثبت شد.\n"
+            f"👤 کاربر: <code>{target_id}</code>\n"
+            f"💸 تغییر: {format_price(abs(amount))} تومان ({'افزایش' if amount > 0 else 'کسر'})\n"
+            f"📝 دلیل: {html.escape(reason)}\n"
+            f"💰 موجودی جدید: {format_price(balance)} تومان",
+            parse_mode=enums.ParseMode.HTML
+        )
+        try:
+            await client.send_message(
+                target_id,
+                f"💰 کیف پول شما به‌روزرسانی شد.\n"
+                f"مبلغ: {format_price(abs(amount))} تومان ({'افزایش' if amount > 0 else 'کسر'})\n"
+                f"موجودی فعلی: {format_price(balance)} تومان"
+            )
+        except Exception as exc:
+            print(f"Wallet adjustment notification failed for {target_id}: {exc}")
+        raise StopPropagation
 
     @app.on_callback_query(
         filters.regex(r"^admin_msg_\d+$")
