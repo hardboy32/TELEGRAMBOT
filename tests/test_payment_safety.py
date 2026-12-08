@@ -20,10 +20,10 @@ class SubscriptionQrTests(unittest.TestCase):
         qr_file.close()
 
     def test_subscription_qr_rejects_non_http_links(self):
-        from bot.user_handlers import _subscription_qr_file
+        from bot.qr import subscription_qr_file
 
         with self.assertRaises(ValueError):
-            _subscription_qr_file("not-a-subscription-link")
+            subscription_qr_file("not-a-subscription-link")
 
 
 class UsernameSuffixTests(unittest.TestCase):
