@@ -796,27 +796,22 @@ def register(app, config):
 
                 return
 
-            text_out = (
-                f"📦 {html.escape(str(sub['service_name']))}\n"
-                f"👤 {html.escape(str(sub['username']))}\n"
-                f"🔵 وضعیت: {sub['status']}\n"
-            )
+            live_text, live_url, live_error = await _live_subscription_details(sub)
+            if live_error:
+                text_out = (
+                    f"📦 {html.escape(str(sub['service_name']))}\n"
+                    f"👤 <code>{html.escape(str(sub['username']))}</code>\n"
+                    f"⚠️ دریافت وضعیت از علی‌هاپ ناموفق بود: {html.escape(live_error)}"
+                )
+            else:
+                text_out = live_text
+            url = live_url or sub.get('subscription_url')
+            buttons = []
+            if url:
+                buttons.append([InlineKeyboardButton('🔗 باز کردن لینک اشتراک', url=url)])
+            buttons.append([InlineKeyboardButton('🗑 حذف از فهرست ربات', callback_data=f"user_delete_sub_{sub['id']}")])
+            await message.reply_text(text_out, reply_markup=InlineKeyboardMarkup(buttons), parse_mode=enums.ParseMode.HTML)
 
-            if sub.get("subscription_url"):
-                text_out += f"\n🔗 لینک:\n{sub['subscription_url']}\n"
-
-            if sub.get("config_text"):
-                text_out += f"\n📄 کانفیگ:\n<code>{html.escape(str(sub['config_text']))}</code>"
-
-            await message.reply_text(
-                text_out,
-                reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("🗑 حذف اشتراک من", callback_data=f"user_delete_sub_{sub['id']}")]
-                ]),
-                parse_mode=enums.ParseMode.HTML
-            )
-
-            return
 
         # تمدید: دریافت نام کاربری قبلی
         if state and state.get("step") == "renew_username":
