@@ -89,6 +89,14 @@ from bot.state_store import PersistentStateMap
 
 admin_states = PersistentStateMap("admin", ttl_seconds=24 * 60 * 60)
 
+def _is_definite_api_rejection(exc):
+    # Refund only when the provider explicitly rejected the request.
+    # Timeouts/5xx can be ambiguous because a remote mutation may have succeeded.
+    message = str(exc)
+    return any(f"({status})" in message for status in (400, 401, 403, 404, 422))
+
+
+
 
 def admin_reply_menu():
     """
@@ -2069,12 +2077,44 @@ def register(app, config):
                 await query.answer("سرویس در سرویس ساخته شد.")
                 return
             except AliHappError as exc:
-                await query.message.reply_text(
-                    f"❌ ساخت خودکار سرویس انجام نشد:\n{html.escape(str(exc))}\n\n"
-                    "هیچ اشتراکی در Hermes ثبت نشد. قبل از سفارش مجدد یا اقدام دوباره، وجود نام کاربری و وضعیت حجم را در سرویس بررسی کنید تا سرویس یا حجم تکراری ساخته نشود.",
-                    parse_mode=enums.ParseMode.HTML,
-                )
-                await query.answer("خطا در اتصال سرویس", show_alert=True)
+                refunded = False
+                if _is_definite_api_rejection(exc) and not get_subscription_by_order(order_id):
+                    refunded = refund_wallet_order(
+                        order_id, "اعتبار سفارش کارت‌به‌کارت ناموفق به کیف پول منتقل شد"
+                    )
+                    if refunded:
+                        try:
+                            await client.send_message(
+                                order["user_id"],
+                                "❌ فعال‌سازی سفارش انجام نشد. مبلغ پرداختی به کیف پول شما اضافه شد.\n"
+                                f"🧾 سفارش: #{order_id}\n"
+                                f"💰 موجودی فعلی کیف پول: {format_price(get_wallet_balance(order['user_id']))} تومان"
+                            )
+                        except Exception as notify_error:
+                            print(f"Order refund notification failed #{order_id}: {notify_error}")
+                if refunded:
+                    await query.message.reply_text(
+                        f"❌ فعال‌سازی سفارش #{order_id} انجام نشد و مبلغ آن به کیف پول مشتری برگشت داده شد.\n"
+                        f"جزئیات داخلی: <code>{html.escape(str(exc)[:900])}</code>",
+                        parse_mode=enums.ParseMode.HTML,
+                    )
+                else:
+                    await query.message.reply_text(
+                        f"⚠️ فعال‌سازی سفارش #{order_id} انجام نشد یا نتیجه آن قطعی نیست. "
+                        "تا بررسی نهایی، سفارش را دوباره اجرا نکنید.\n"
+                        f"جزئیات داخلی: <code>{html.escape(str(exc)[:900])}</code>",
+                        parse_mode=enums.ParseMode.HTML,
+                    )
+                    try:
+                        await client.send_message(
+                            order["user_id"],
+                            "⚠️ در حال حاضر امکان تأیید نهایی سفارش وجود ندارد. "
+                            "لطفاً سفارش دیگری ثبت نکنید؛ پشتیبانی وضعیت پرداخت و سرویس را بررسی می‌کند.\n"
+                            f"🧾 سفارش: #{order_id}"
+                        )
+                    except Exception as notify_error:
+                        print(f"Order status notification failed #{order_id}: {notify_error}")
+                await query.answer("وضعیت سفارش بررسی شد.", show_alert=True)
                 return
             except Exception as exc:
                 print(f"AliHapp provisioning error for order #{order_id}: {exc}")
