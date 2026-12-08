@@ -29,7 +29,10 @@ from bot.database import (
     get_available_customer_balance,
     get_customer_ledger,
     get_user_invoices,
-    get_setting
+    get_setting,
+    create_wallet_topup_invoice,
+    get_wallet_balance,
+    get_wallet_transactions
 )
 
 from bot.helpers import (
@@ -528,6 +531,32 @@ def register(app, config):
 
             return
 
+        if text == "💰 کیف پول":
+            balance = get_wallet_balance(user_id)
+            entries = get_wallet_transactions(user_id, 10)
+            lines = [
+                "💰 کیف پول Hermes",
+                "",
+                f"💵 موجودی قابل استفاده: {format_price(balance)} تومان",
+                "",
+                "🎁 با هر شارژ یا خرید مستقیمِ تأییدشده، ۱۰٪ مبلغ پرداختی به‌عنوان هدیه به کیف پول اضافه می‌شود."
+            ]
+            if entries:
+                lines.extend(["", "📜 آخرین تراکنش‌ها:"])
+                for item in entries:
+                    sign = "+" if int(item["amount"]) > 0 else "−"
+                    lines.append(
+                        f"{sign}{format_price(abs(int(item['amount'])))} تومان | "
+                        f"{item['description']} | {item['created_at']}"
+                    )
+            await message.reply_text(
+                "\n".join(lines),
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton("➕ شارژ کیف پول", callback_data="wallet_topup_start")
+                ]])
+            )
+            return
+
         if text == "👤 حساب من":
             user = get_user(user_id) or {}
             balance = get_customer_balance(user_id)
@@ -848,6 +877,34 @@ def register(app, config):
                 f"{_customer_balance_text(user_id)}\n\n"
                 "📦 سرویس موردنظر برای تمدید را انتخاب کنید:",
                 reply_markup=services_reply_keyboard(services, include_custom=True)
+            )
+            return
+
+        if state and state.get("step") == "wallet_amount":
+            try:
+                amount = int(text.replace(",", "").replace("٬", "").replace("تومان", "").strip())
+                if amount <= 0:
+                    raise ValueError
+            except ValueError:
+                await message.reply_text("❌ مبلغ شارژ باید یک عدد صحیح و بیشتر از صفر باشد. دوباره مبلغ را به تومان وارد کنید:")
+                return
+            try:
+                invoice_id = create_wallet_topup_invoice(user_id, amount)
+            except ValueError as e:
+                await message.reply_text(f"⛔ {e}")
+                return
+            user_states.pop(user_id, None)
+            await message.reply_text(
+                f"💰 درخواست شارژ کیف پول #{invoice_id} ثبت شد.\n"
+                f"مبلغ واریزی: {format_price(amount)} تومان\n"
+                f"🎁 هدیه پس از تأیید پرداخت: {format_price(amount * 10 // 100)} تومان\n\n"
+                f"💳 شماره کارت: {config.get('payment_card', 'YOUR_CARD')}\n"
+                f"👤 صاحب کارت: {config.get('payment_name', 'CARD_OWNER')}\n\n"
+                "پس از واریز، دکمه زیر را بزنید و عکس رسید را ارسال کنید. "
+                "مبلغ شارژ و هدیه بعد از تأیید مدیریت به کیف پول اضافه می‌شود.",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton("📸 ارسال رسید شارژ", callback_data=f"invoice_pay_{invoice_id}")
+                ]])
             )
             return
 
@@ -1509,6 +1566,15 @@ def register(app, config):
         await query.message.reply_text(
             f"📸 حالا عکس رسید پرداخت سفارش #{order_id} را ارسال کنید."
         )
+
+    @app.on_callback_query(filters.regex(r"^wallet_topup_start$"))
+    async def wallet_topup_start(client, query):
+        if query.from_user.id != query.message.chat.id:
+            await query.answer("این گزینه فقط برای صاحب حساب است.", show_alert=True)
+            return
+        user_states[query.from_user.id] = {"step": "wallet_amount"}
+        await query.message.reply_text("💳 مبلغ موردنظر برای شارژ کیف پول را به تومان وارد کنید:")
+        await query.answer()
 
     @app.on_callback_query(filters.regex("^invoice_pay_[0-9]+$"))
     async def invoice_pay(client, query):
