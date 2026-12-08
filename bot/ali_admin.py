@@ -6,7 +6,11 @@ from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
 from bot.alihapp import AliHappClient, AliHappError, extract_user_data
 from bot.helpers import admin
-from bot.database import search_subscriptions
+from bot.database import (
+    search_subscriptions,
+    update_subscriptions_status_by_username,
+    clear_subscription_alerts_by_username,
+)
 from bot.state_store import PersistentStateMap
 
 
@@ -225,6 +229,7 @@ def register(app, config):
                 if limit <= 0:
                     raise AliHappError("سقف فعلی نامحدود یا نامشخص است.")
                 await api.update_user(username, data_limit_bytes=limit + amount * _GB)
+                clear_subscription_alerts_by_username(username)
                 succeeded.append(username)
             except Exception as exc:
                 failed.append(f"{username}: {str(exc)[:100]}")
@@ -372,12 +377,15 @@ def register(app, config):
             api = AliHappClient()
             if action == "pause":
                 await api.update_user(username, status="disabled")
+                update_subscriptions_status_by_username(username, "disabled")
                 message = "سرویس متوقف شد."
             elif action == "resume":
                 await api.update_user(username, status="active")
+                update_subscriptions_status_by_username(username, "active")
                 message = "سرویس دوباره فعال شد."
             else:
                 await api.reset_user(username)
+                clear_subscription_alerts_by_username(username)
                 message = "مصرف سرویس ریست شد."
             await _show_user(client, query, username, answer=False)
             await query.answer(message, show_alert=True)
@@ -516,9 +524,11 @@ def register(app, config):
                 if current_limit <= 0:
                     raise AliHappError("سقف فعلی نامحدود یا نامشخص است؛ افزایش خودکار ممکن نیست.")
                 await api.update_user(username, data_limit_bytes=current_limit + amount * _GB)
+                clear_subscription_alerts_by_username(username)
                 result = f"{amount} گیگابایت به سقف فعلی اضافه شد."
             elif step == "limit":
                 await api.update_user(username, volume_gb=amount)
+                clear_subscription_alerts_by_username(username)
                 result = f"سقف کل سرویس روی {amount} گیگابایت تنظیم شد."
             elif step == "days":
                 raw_expire = current.get("expire")
@@ -535,6 +545,7 @@ def register(app, config):
                     base = datetime.now(timezone.utc)
                 new_expire = int((max(base, datetime.now(timezone.utc)) + timedelta(days=amount)).timestamp())
                 await api.update_user(username, expire=new_expire)
+                clear_subscription_alerts_by_username(username)
                 result = f"{amount} روز به مهلت سرویس اضافه شد."
             else:
                 raise ValueError("عملیات ناشناخته است.")
