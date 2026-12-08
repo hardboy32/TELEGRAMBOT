@@ -63,7 +63,9 @@ from bot.keyboards import (
 
 from bot.remote_storage import store_media_message
 
-from bot.alihapp import AliHappClient, AliHappError
+from bot.alihapp import (
+    AliHappClient, AliHappError, extract_user_data, extract_subscription_url
+)
 
 def _api_user_data(payload):
     if not isinstance(payload, dict): return {}
@@ -186,7 +188,7 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
     if order_type == "renew":
         try:
             remote_payload = await AliHappClient().get_user(str(state.get("username") or "").strip())
-            remote_user = _api_user_data(remote_payload)
+            remote_user = extract_user_data(remote_payload)
             if not remote_user or not remote_user.get("username"):
                 raise AliHappError("اکانت در علی‌هاپ پیدا نشد.")
         except Exception as exc:
@@ -254,11 +256,7 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
                 username=username, volume_gb=volume_gb,
                 note=f"Hermes wallet order #{order_id}"
             )
-            data = api_user.get("user", api_user) if isinstance(api_user, dict) else {}
-            subscription_url = (
-                data.get("subscription_url") or data.get("subscription_link")
-                or data.get("subscription") or ""
-            )
+            subscription_url = extract_subscription_url(api_user)
         if not subscription_url:
             raise AliHappError("لینک اشتراک از علی‌هاپ دریافت نشد.")
         save_subscription(
@@ -1018,7 +1016,7 @@ def register(app, config):
                 return
             try:
                 remote_payload = await alihapp.get_user(username)
-                remote_user = _api_user_data(remote_payload)
+                remote_user = extract_user_data(remote_payload)
                 if not remote_user or not remote_user.get("username"):
                     await message.reply_text("❌ این نام کاربری در علی‌هاپ وجود ندارد و قابل تمدید نیست.")
                     return
@@ -1941,7 +1939,7 @@ def register(app, config):
             return
         try:
             remote_payload = await alihapp.get_user(str(sub.get("username") or "").strip())
-            remote_user = _api_user_data(remote_payload)
+            remote_user = extract_user_data(remote_payload)
             if not remote_user or not remote_user.get("username"):
                 await query.answer("این اشتراک در علی‌هاپ پیدا نشد و قابل تمدید نیست.", show_alert=True)
                 return
