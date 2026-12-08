@@ -196,7 +196,9 @@ async def main():
             if fresh_start:
                 print("Automatic first setup: skipping old Telegram backup restore.")
             else:
-                restored = await restore_from_remote()
+                restored = await restore_from_remote(
+                    force_config=bool(remote_setup_done and not local_setup_done)
+                )
                 if restored:
                     mark_remote_state_ready()
 
