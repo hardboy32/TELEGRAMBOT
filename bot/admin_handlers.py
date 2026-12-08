@@ -2012,17 +2012,12 @@ def register(app, config):
             await query.answer("این سفارش قبلاً بررسی شده است.", show_alert=True)
             return
 
-        paid_amount = max(0, int(order.get("expected_total") or order.get("final_price") or 0))
-        bonus_percent = max(0, min(100, int(get_setting("wallet_bonus_percent", "10") or 10)))
-        bonus = paid_amount * bonus_percent // 100
         try:
             await client.send_message(
                 order["user_id"],
                 "✅ پرداخت شما تأیید شد.\n\n"
                 f"🧾 سفارش: #{order_id}\n"
-                + (f"🎁 هدیه {bonus_percent}٪: {format_price(bonus)} تومان به کیف پول شما اضافه شد.\n"
-                   f"💰 موجودی کیف پول: {format_price(get_wallet_balance(order['user_id']))} تومان\n\n" if bonus else "\n")
-                + "⏳ در حال ساخت خودکار اکانت VPN و آماده‌سازی لینک اشتراک هستیم."
+                "⏳ در حال ساخت خودکار اکانت VPN و آماده‌سازی لینک اشتراک هستیم."
             )
         except Exception as e:
             print(f"Approve notification error: {e}")
