@@ -6,6 +6,7 @@ from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
 from bot.alihapp import AliHappClient, AliHappError, extract_user_data
 from bot.helpers import admin
+from bot.database import search_subscriptions
 from bot.state_store import PersistentStateMap
 
 
@@ -91,7 +92,8 @@ def _safe_username(value):
 
 def _home_keyboard():
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔎 جستجوی اشتراک", callback_data="ali_admin_search")],
+        [InlineKeyboardButton("🔎 جستجوی مستقیم در علی‌هاپ", callback_data="ali_admin_search")],
+        [InlineKeyboardButton("👥 جستجوی مشتریان Hermes", callback_data="ali_admin_local_search")],
         [InlineKeyboardButton("📊 آمار علی‌هاپ", callback_data="ali_admin_stats")],
         [InlineKeyboardButton("🖥 وضعیت سرورها", callback_data="ali_admin_nodes")],
         [InlineKeyboardButton("🧩 بررسی گروه alihapp", callback_data="ali_admin_group")],
@@ -161,6 +163,32 @@ def register(app, config):
         states.pop(query.from_user.id, None)
         await query.message.edit_text("🛰️ مدیریت علی‌هاپ\n\nعملیات مدیریتی مستقیماً روی پنل علی‌هاپ انجام می‌شود.", reply_markup=_home_keyboard())
         await query.answer()
+
+    @app.on_callback_query(filters.regex(r"^ali_admin_local_search$"))
+    async def ali_admin_local_search(client, query):
+        if not admin(query.from_user.id, config):
+            return
+        states[query.from_user.id] = {"step": "local_search"}
+        await query.message.edit_text(
+            "نام کاربری VPN، نام تلگرام، یوزرنیم تلگرام یا شناسه عددی مشتری را بفرستید.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("لغو", callback_data="ali_admin_home")]]),
+        )
+        await query.answer()
+
+    @app.on_callback_query(filters.regex(r"^ali_admin_local_\\d+$"))
+    async def ali_admin_local_open(client, query):
+        if not admin(query.from_user.id, config):
+            return
+        from bot.database import get_subscription
+        sub_id = int(query.data.rsplit("_", 1)[1])
+        sub = get_subscription(sub_id)
+        if not sub:
+            await query.answer("اشتراک در Hermes پیدا نشد.", show_alert=True)
+            return
+        try:
+            await _show_user(client, query, _safe_username(sub.get("username")))
+        except Exception as exc:
+            await query.answer(f"دریافت اطلاعات ناموفق بود: {str(exc)[:160]}", show_alert=True)
 
     @app.on_callback_query(filters.regex(r"^ali_admin_search$"))
     async def ali_admin_search(client, query):
@@ -333,6 +361,24 @@ def register(app, config):
             await message.reply_text("عملیات لغو شد.", reply_markup=_home_keyboard())
             raise StopPropagation
         step = state.get("step")
+        if step == "local_search":
+            matches = search_subscriptions(text, limit=20)
+            states.pop(user_id, None)
+            if not matches:
+                await message.reply_text("مشتری یا اشتراکی با این مشخصات پیدا نشد.", reply_markup=_home_keyboard())
+                raise StopPropagation
+            rows = []
+            for item in matches:
+                name = item.get("first_name") or item.get("telegram_username") or str(item.get("user_id"))
+                title = f"{item.get('service_name') or 'VPN'} | {item.get('username') or 'بدون نام'} | {name}"
+                rows.append([InlineKeyboardButton(title[:60], callback_data=f"ali_admin_local_{item['id']}")])
+            rows.append([InlineKeyboardButton("⬅️ پنل علی‌هاپ", callback_data="ali_admin_home")])
+            await message.reply_text(
+                f"نتیجه جستجو: {len(matches)} اشتراک\\nبرای مشاهده اطلاعات زنده از علی‌هاپ انتخاب کنید.",
+                reply_markup=InlineKeyboardMarkup(rows),
+            )
+            raise StopPropagation
+
         if step == "search":
             try:
                 username = _safe_username(text)
