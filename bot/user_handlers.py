@@ -1,8 +1,5 @@
 import html
-import io
 import secrets
-
-import qrcode
 from datetime import datetime, timezone
 from pyrogram import filters, enums, StopPropagation
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
@@ -71,6 +68,7 @@ from bot.alihapp import (
 )
 
 from bot.referrals import record_successful_purchase
+from bot.qr import subscription_qr_file
 
 def _api_user_data(payload):
     return extract_user_data(payload)
@@ -105,17 +103,6 @@ def _subscription_delivery_keyboard(subscription_id, url, *, include_delete=Fals
         rows.append([InlineKeyboardButton("🗑 حذف از فهرست ربات", callback_data=f"user_delete_sub_{int(subscription_id)}")])
     return InlineKeyboardMarkup(rows) if rows else None
 
-
-def _subscription_qr_file(url):
-    value = str(url or "").strip()
-    if not value.startswith(("https://", "http://")):
-        raise ValueError("لینک اشتراک معتبر نیست.")
-    image = qrcode.make(value, error_correction=qrcode.constants.ERROR_CORRECT_M)
-    output = io.BytesIO()
-    image.save(output, format="PNG")
-    output.seek(0)
-    output.name = "hermes-subscription-qr.png"
-    return output
 
 async def _live_subscription_details(sub):
     username = str(sub.get('username') or '').strip()
@@ -1940,7 +1927,7 @@ def register(app, config):
             )
             return
         try:
-            qr_file = _subscription_qr_file(url)
+            qr_file = subscription_qr_file(url)
             await query.message.reply_photo(
                 photo=qr_file,
                 caption=f"📱 QR Code اشتراک {html.escape(str(sub.get('username') or ''))}\nبرای افزودن اشتراک، این تصویر را در برنامه VPN اسکن کنید.",
