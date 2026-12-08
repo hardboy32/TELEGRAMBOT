@@ -979,9 +979,23 @@ def register(app, config):
             invoice_id = state["invoice_id"]
             admin_states.pop(user_id, None)
             if result["completed"]:
-                await message.reply_text(f"✅ فاکتور #{invoice_id} کامل تسویه شد.")
+                invoice = get_invoice(invoice_id) or {}
+                if invoice.get("invoice_type") == "wallet_topup":
+                    topup_amount = int(invoice.get("base_amount") or result["paid_amount"])
+                    bonus_percent = max(0, min(100, int(get_setting("wallet_bonus_percent", "10") or 10)))
+                    bonus = topup_amount * bonus_percent // 100
+                    customer_message = (
+                        f"✅ شارژ کیف پول شما تکمیل شد.\n"
+                        f"💵 مبلغ شارژ: {format_price(topup_amount)} تومان\n"
+                        f"🎁 هدیه {bonus_percent}٪: {format_price(bonus)} تومان\n"
+                        f"💰 موجودی جدید: {format_price(get_wallet_balance(result['user_id']))} تومان"
+                    )
+                    await message.reply_text(f"✅ شارژ کیف پول فاکتور #{invoice_id} تکمیل شد.")
+                else:
+                    customer_message = f"✅ فاکتور #{invoice_id} به‌طور کامل تسویه شد."
+                    await message.reply_text(f"✅ فاکتور #{invoice_id} کامل تسویه شد.")
                 try:
-                    await client.send_message(result["user_id"], f"✅ فاکتور #{invoice_id} به‌طور کامل تسویه شد.")
+                    await client.send_message(result["user_id"], customer_message)
                 except Exception:
                     pass
             else:
