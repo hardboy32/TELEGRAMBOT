@@ -22,6 +22,8 @@ def main_menu(config, is_admin=False):
             KeyboardButton("🔄 تمدید")
         )
 
+    buttons.append(KeyboardButton("💰 کیف پول"))
+
     # اشتراک‌های من
     # وضعیت اشتراک هم داخل همین قسمت نمایش داده می‌شود.
     if config.get(
