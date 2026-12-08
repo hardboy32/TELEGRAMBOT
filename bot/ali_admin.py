@@ -143,7 +143,8 @@ async def _show_user(client, query, username, *, answer=True):
         reply_markup=_user_keyboard(username, user.get("status")),
         parse_mode="html",
     )
-    await query.answer()
+    if answer:
+        await query.answer()
 
 
 def register(app, config):
@@ -175,7 +176,7 @@ def register(app, config):
         )
         await query.answer()
 
-    @app.on_callback_query(filters.regex(r"^ali_admin_local_\\d+$"))
+    @app.on_callback_query(filters.regex(r"^ali_admin_local_\d+$"))
     async def ali_admin_local_open(client, query):
         if not admin(query.from_user.id, config):
             return
@@ -224,7 +225,7 @@ def register(app, config):
                 f"🟠 در انتظار: {counts.get('on_hold', 0)}\n"
                 f"⚠️ اتمام حجم: {counts.get('limited', 0)}\n"
                 f"⛔ منقضی: {counts.get('expired', 0)}\n"
-                f"📤 مجموع مصرف رکوردهای دریافتی: {_gb(total_used)}"
+                f"📤 مجموع مصرف رکوردهای دریافتی: {_traffic(total_used)}"
             )
             if isinstance(payload, dict) and payload.get("total") is not None:
                 text += f"\n📚 کل رکورد اعلام‌شده توسط API: {payload['total']}"
@@ -374,7 +375,7 @@ def register(app, config):
                 rows.append([InlineKeyboardButton(title[:60], callback_data=f"ali_admin_local_{item['id']}")])
             rows.append([InlineKeyboardButton("⬅️ پنل علی‌هاپ", callback_data="ali_admin_home")])
             await message.reply_text(
-                f"نتیجه جستجو: {len(matches)} اشتراک\\nبرای مشاهده اطلاعات زنده از علی‌هاپ انتخاب کنید.",
+                f"نتیجه جستجو: {len(matches)} اشتراک\nبرای مشاهده اطلاعات زنده از علی‌هاپ انتخاب کنید.",
                 reply_markup=InlineKeyboardMarkup(rows),
             )
             raise StopPropagation
@@ -426,6 +427,11 @@ def register(app, config):
                     base = datetime.fromtimestamp(raw_expire, tz=timezone.utc)
                 elif isinstance(raw_expire, str) and raw_expire.isdigit() and int(raw_expire) > 0:
                     base = datetime.fromtimestamp(int(raw_expire), tz=timezone.utc)
+                elif isinstance(raw_expire, str) and raw_expire.strip():
+                    try:
+                        base = datetime.fromisoformat(raw_expire.replace("Z", "+00:00")).astimezone(timezone.utc)
+                    except ValueError:
+                        base = datetime.now(timezone.utc)
                 else:
                     base = datetime.now(timezone.utc)
                 new_expire = int((max(base, datetime.now(timezone.utc)) + timedelta(days=amount)).timestamp())
