@@ -135,7 +135,7 @@ class AliHappClient:
 
     async def renew_user(self, username, add_volume_gb):
         current = await self.get_user(username)
-        user_data = current.get("user", current) if isinstance(current, dict) else {}
+        user_data = extract_user_data(current)
         current_limit = int(user_data.get("data_limit") or 0)
         if current_limit <= 0:
             raise AliHappError(
