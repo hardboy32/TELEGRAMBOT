@@ -950,12 +950,13 @@ def save_subscription(
 
 
 def get_user_subscriptions(user_id):
+    """Return only subscriptions still present in the user's Hermes list."""
     conn = get_connection()
 
     rows = conn.execute("""
         SELECT *
         FROM subscriptions
-        WHERE user_id = ?
+        WHERE user_id = ? AND LOWER(COALESCE(status, '')) != 'deleted'
         ORDER BY id DESC
     """, (user_id,)).fetchall()
 
@@ -1167,19 +1168,34 @@ def update_order_status(order_id, status):
 
 
 def delete_subscription(subscription_id, user_id=None):
-    """Delete a subscription; optionally restrict deletion to its owner."""
+    """Delete one admin-selected row, or all same-account rows for its owner."""
     conn = get_connection()
     if user_id is None:
         cur = conn.execute(
             "DELETE FROM subscriptions WHERE id = ?",
             (subscription_id,)
         )
+        deleted = cur.rowcount == 1
     else:
-        cur = conn.execute(
-            "DELETE FROM subscriptions WHERE id = ? AND user_id = ?",
+        row = conn.execute(
+            "SELECT username FROM subscriptions WHERE id = ? AND user_id = ?",
             (subscription_id, user_id)
-        )
-    deleted = cur.rowcount == 1
+        ).fetchone()
+        if not row:
+            conn.close()
+            return False
+        username = str(row["username"] or "").strip()
+        if username:
+            cur = conn.execute(
+                "DELETE FROM subscriptions WHERE user_id = ? AND LOWER(username) = LOWER(?)",
+                (user_id, username)
+            )
+        else:
+            cur = conn.execute(
+                "DELETE FROM subscriptions WHERE id = ? AND user_id = ?",
+                (subscription_id, user_id)
+            )
+        deleted = cur.rowcount > 0
     conn.commit()
     conn.close()
     return deleted
@@ -2306,16 +2322,27 @@ def release_subscription_alert(subscription_id, alert_key):
 
 def update_subscriptions_status_by_username(username, status):
     conn = get_connection()
-    conn.execute(
-        """
-        UPDATE subscriptions
-        SET status = ?, updated_at = ?
-        WHERE LOWER(username) = LOWER(?)
-        """,
-        (str(status), now(), str(username))
-    )
+    if str(status).lower() == "deleted":
+        cur = conn.execute(
+            """
+            UPDATE subscriptions
+            SET status = 'deleted', subscription_url = '', config_text = '', updated_at = ?
+            WHERE LOWER(username) = LOWER(?)
+            """,
+            (now(), str(username))
+        )
+    else:
+        cur = conn.execute(
+            """
+            UPDATE subscriptions SET status = ?, updated_at = ?
+            WHERE LOWER(username) = LOWER(?)
+            """,
+            (str(status), now(), str(username))
+        )
+    changed = cur.rowcount
     conn.commit()
     conn.close()
+    return changed
 
 
 def clear_subscription_alerts_by_username(username):

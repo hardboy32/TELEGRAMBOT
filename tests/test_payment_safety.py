@@ -307,6 +307,33 @@ class PaymentSafetyTests(unittest.TestCase):
             {"customer_1", "customer_2", "customer_3"}
         )
 
+    def test_user_removing_subscription_hides_all_renewal_records_for_same_username(self):
+        first = database.save_subscription(
+            100, 1, "10GB", "customer_12345", "https://example.invalid/old", None
+        )
+        second = database.save_subscription(
+            100, 2, "20GB", "customer_12345", "https://example.invalid/new", None
+        )
+        self.assertEqual(len(database.get_user_subscriptions(100)), 2)
+        self.assertTrue(database.delete_subscription(second, user_id=100))
+        self.assertIsNone(database.get_subscription(first))
+        self.assertIsNone(database.get_subscription(second))
+        self.assertEqual(database.get_user_subscriptions(100), [])
+
+    def test_deleting_remote_account_marks_all_renewal_records_deleted(self):
+        first = database.save_subscription(
+            100, 1, "10GB", "customer_12345", "https://example.invalid/old", None
+        )
+        second = database.save_subscription(
+            100, 2, "20GB", "customer_12345", "https://example.invalid/new", None
+        )
+        self.assertEqual(database.update_subscriptions_status_by_username("customer_12345", "deleted"), 2)
+        for subscription_id in (first, second):
+            sub = database.get_subscription(subscription_id)
+            self.assertEqual(sub["status"], "deleted")
+            self.assertEqual(sub["subscription_url"], "")
+        self.assertEqual(database.get_user_subscriptions(100), [])
+
     def test_deleting_order_history_preserves_and_detaches_active_subscription(self):
         database.adjust_wallet_balance(100, 5000, "wallet funding", 9)
         order_id = database.create_wallet_order(

@@ -57,6 +57,7 @@ from bot.database import (
     delete_subscription,
     update_subscription_fields,
     update_subscription_status,
+    update_subscriptions_status_by_username,
     reset_user_info,
     get_tutorials,
     get_tutorial,
@@ -3313,7 +3314,7 @@ def register(app, config):
                 # the local record instead of leaving a stale active entry.
                 if "404" not in error_text and "not found" not in error_text:
                     raise
-            update_subscription_fields(sub_id, subscription_url="", config_text="", status="deleted")
+            update_subscriptions_status_by_username(sub["username"], "deleted")
             await query.message.edit_text("🗑 اکانت از سرویس حذف شد؛ سابقه سفارش در Hermes باقی ماند.")
             await query.answer("اکانت حذف شد یا از قبل وجود نداشت.")
         except Exception as exc:
