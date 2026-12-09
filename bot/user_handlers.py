@@ -550,8 +550,7 @@ def register(app, config):
                 )
 
             await message.reply_text(
-                "🛒 سرویس موردنظر را انتخاب کنید:\n\n"
-
+                "🛒 سرویس موردنظر را انتخاب کنید:\n\n",
                 reply_markup=services_reply_keyboard(services, include_custom=True)
             )
 
