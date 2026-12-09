@@ -42,6 +42,8 @@ from bot.database import (
     get_users_count,
     get_orders_count,
     get_all_user_ids,
+    get_all_broadcast_chat_ids,
+    remember_chat,
     create_coupon,
     get_pending_rewards,
     mark_reward_applied,
@@ -574,6 +576,48 @@ def buttons_keyboard(config):
 
 def register(app, config):
 
+    # Track every chat where the bot receives an update.
+    @app.on_message(filters.all, group=-100)
+    async def remember_broadcast_destination(client, message):
+        chat = getattr(message, "chat", None)
+        if chat and chat.id:
+            try:
+                remember_chat(chat.id, getattr(chat, "type", None),
+                              getattr(chat, "title", None) or getattr(chat, "username", None))
+            except Exception as exc:
+                print(f"Broadcast chat registration error: {exc}")
+
+    # Copy complete messages so photos, captions, formatting and files work.
+    @app.on_message(
+        filters.private & (
+            filters.text | filters.photo | filters.video | filters.document |
+            filters.animation | filters.audio | filters.voice | filters.video_note
+        ),
+        group=-2
+    )
+    async def admin_broadcast_message(client, message):
+        user_id = message.from_user.id if message.from_user else None
+        if not user_id or not admin(user_id, config):
+            return
+        if (admin_states.get(user_id) or {}).get("step") != "broadcast":
+            return
+        admin_states.pop(user_id, None)
+        targets = get_all_broadcast_chat_ids()
+        success = failed = 0
+        await message.reply_text(f"📢 ارسال پیام به {len(targets)} گفتگو شروع شد...")
+        for target_id in targets:
+            try:
+                await client.copy_message(target_id, message.chat.id, message.id)
+                success += 1
+            except Exception as exc:
+                failed += 1
+                print(f"Broadcast failed for chat {target_id}: {exc}")
+        await message.reply_text(
+            "📢 ارسال پیام همگانی تمام شد.\n\n"
+            f"✅ موفق: {success}\n❌ ناموفق: {failed}",
+            reply_markup=admin_reply_menu()
+        )
+        raise StopPropagation
     # Cancel an unfinished admin text-input workflow when the admin chooses
     # a customer-facing menu button. Let the normal user handler process it.
     @app.on_message(
@@ -1420,46 +1464,8 @@ def register(app, config):
         # =====================================================
 
         if step == "broadcast":
+            return  # handled by admin_broadcast_message
 
-            admin_states.pop(
-                user_id,
-                None
-            )
-
-            user_ids = get_all_user_ids()
-
-            success = 0
-            failed = 0
-
-            await message.reply_text(
-                f"📢 ارسال پیام به {len(user_ids)} کاربر شروع شد..."
-            )
-
-            for target_id in user_ids:
-
-                try:
-
-                    await client.send_message(
-                        target_id,
-                        text
-                    )
-
-                    success += 1
-
-                except Exception:
-
-                    failed += 1
-
-            await message.reply_text(
-                "📢 پیام همگانی تمام شد.\n\n"
-                f"✅ موفق: {success}\n"
-                f"❌ ناموفق: {failed}",
-                reply_markup=admin_reply_menu()
-            )
-
-            raise StopPropagation
-
-        # 
         if step == "svc_edit_name":
 
             name = text.strip()
