@@ -9,7 +9,7 @@ from pyrogram.types import (
     InlineKeyboardButton
 )
 
-from bot.helpers import admin, format_price, save_config
+from bot.helpers import admin, format_price, save_config, format_jalali_datetime
 from bot.alihapp import (
     AliHappClient, AliHappError, extract_user_data, extract_subscription_url
 )
@@ -1165,58 +1165,28 @@ def register(app, config):
 
                 raise StopPropagation
 
-            state["volume"] = volume
-            state["step"] = "service_price"
-
-            await message.reply_text(
-                "💰 قیمت سرویس را به تومان وارد کنید:"
-            )
-
-            raise StopPropagation
-
-        # =====================================================
-        # ساخت سرویس - قیمت
-        # =====================================================
-
-        if step == "service_price":
-
-            try:
-                price = int(text)
-
-                if price < 0:
-                    raise ValueError
-
-            except ValueError:
-
+            name = state["name"]
+            unit_price = int(get_setting("price_per_gb", "7000") or 7000)
+            if unit_price <= 0:
                 await message.reply_text(
-                    "❌ قیمت باید یک عدد صحیح مثبت باشد."
+                    "⛔ ابتدا قیمت هر گیگابایت را در تنظیمات مشخص کنید."
                 )
-
+                admin_states.pop(user_id, None)
                 raise StopPropagation
 
-            name = state["name"]
-            volume = state["volume"]
-
-            service_id = add_service(
-                name,
-                volume,
-                price
-            )
-
-            admin_states.pop(
-                user_id,
-                None
-            )
+            price = volume * unit_price
+            service_id = add_service(name, volume, price)
+            admin_states.pop(user_id, None)
 
             await message.reply_text(
-                "✅ سرویس با موفقیت اضافه شد.\n\n"
+                "✅ بسته با موفقیت اضافه شد.\n\n"
                 f"🆔 شناسه: {service_id}\n"
                 f"📦 نام: {name}\n"
                 f"💾 حجم: {volume}GB\n"
-                f"💰 قیمت: {format_price(price)} تومان",
+                f"💰 قیمت هر گیگ: {format_price(unit_price)} تومان\n"
+                f"💵 قیمت نهایی بسته: {format_price(price)} تومان",
                 reply_markup=admin_reply_menu()
             )
-
             raise StopPropagation
 
         # =====================================================
