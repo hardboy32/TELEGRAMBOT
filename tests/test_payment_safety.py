@@ -8,7 +8,15 @@ from bot import database
 from bot.alihapp import (
     AliHappClient, extract_user_data, extract_subscription_url
 )
-from bot.helpers import append_username_suffix
+from bot.helpers import append_username_suffix, format_jalali_datetime
+
+
+class JalaliDateTests(unittest.TestCase):
+    def test_formats_gregorian_timestamp_as_jalali_date(self):
+        self.assertEqual(
+            format_jalali_datetime("2026-12-09 03:42:18"),
+            "1405/09/18 - 03:42"
+        )
 
 
 class SubscriptionQrTests(unittest.TestCase):
@@ -76,6 +84,12 @@ class PaymentSafetyTests(unittest.TestCase):
             discount_percent=0, final_price=350000, volume_gb=50
         )
         self.assertEqual(database.get_order(order_id)["volume_gb"], 50)
+
+    def test_new_invoices_ignore_retired_customer_ledger(self):
+        invoice_id = database.create_invoice(100, "New invoice", 2500)
+        invoice = database.get_invoice(invoice_id)
+        self.assertEqual(invoice["balance_before"], 0)
+        self.assertEqual(invoice["total_amount"], 2500)
 
     def test_wallet_topup_partial_payment_credits_wallet_when_completed(self):
         invoice_id = database.create_wallet_topup_invoice(100, 500000)
