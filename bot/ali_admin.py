@@ -195,7 +195,7 @@ def register(app, config):
             return
         states[query.from_user.id] = {"step": "bulk_users"}
         await query.message.edit_text(
-            "نام کاربری اکانت‌های موردنظر را بفرستید؛ هر نام در یک خط یا با کاما جدا شود.\\n"
+            "نام کاربری اکانت‌های موردنظر را بفرستید؛ هر نام در یک خط یا با کاما جدا شود.\n"
             "فقط اکانت‌هایی که همین‌جا مشخص می‌کنید تغییر می‌کنند.",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("لغو", callback_data="ali_admin_home")]]),
         )
@@ -234,10 +234,10 @@ def register(app, config):
             f"❌ ناموفق: {len(failed)}",
         ]
         if succeeded:
-            report.append("\\nاکانت‌های موفق:\\n" + "\\n".join(succeeded[:30]))
+            report.append("\nاکانت‌های موفق:\n" + "\n".join(succeeded[:30]))
         if failed:
-            report.append("\\nموارد ناموفق:\\n" + "\\n".join(failed[:15]))
-        await query.message.edit_text("\\n".join(report), reply_markup=_home_keyboard())
+            report.append("\nموارد ناموفق:\n" + "\n".join(failed[:15]))
+        await query.message.edit_text("\n".join(report), reply_markup=_home_keyboard())
 
     @app.on_callback_query(filters.regex(r"^ali_admin_search$"))
     async def ali_admin_search(client, query):
@@ -292,15 +292,15 @@ def register(app, config):
             nodes = _nodes_from_response(payload)
             if not nodes:
                 await query.message.edit_text(
-                    "🖥 وضعیت سرورها\\n\\n"
+                    "🖥 وضعیت سرورها\n\n"
                     "API فعلی فهرست سرورها را برنگرداند یا دسترسی این مسیر فعال نیست. "
-                    "هیچ تغییری روی سرورها انجام نشد.\\n\\n"
+                    "هیچ تغییری روی سرورها انجام نشد.\n\n"
                     f"پاسخ دریافتی: <code>{html.escape(str(payload)[:1200])}</code>",
                     reply_markup=_home_keyboard(),
                     parse_mode="html",
                 )
                 return
-            lines = ["🖥 وضعیت سرورهای ثبت‌شده در هرمس\\n"]
+            lines = ["🖥 وضعیت سرورهای ثبت‌شده در هرمس\n"]
             for node in nodes[:15]:
                 node_id = node.get("id")
                 details = node
@@ -315,7 +315,7 @@ def register(app, config):
                         details = node
                 name = details.get("name") or node.get("name") or f"Node {node_id or '?'}"
                 status = details.get("status") or node.get("status") or "نامشخص"
-                lines.append(f"\\n🌐 <b>{html.escape(str(name))}</b>")
+                lines.append(f"\n🌐 <b>{html.escape(str(name))}</b>")
                 lines.append(f"وضعیت: {html.escape(str(status))}")
                 for label, keys in (
                     ("CPU", ("cpu", "cpu_percent", "cpu_usage")),
@@ -327,13 +327,13 @@ def register(app, config):
                     if value is not None:
                         lines.append(f"{label}: {html.escape(str(value))}")
             await query.message.edit_text(
-                "\\n".join(lines),
+                "\n".join(lines),
                 reply_markup=_home_keyboard(),
                 parse_mode="html",
             )
         except Exception as exc:
             await query.message.edit_text(
-                "❌ دریافت وضعیت سرورها از API ممکن نشد.\\n\\n"
+                "❌ دریافت وضعیت سرورها از API ممکن نشد.\n\n"
                 f"{html.escape(str(exc)[:700])}",
                 reply_markup=_home_keyboard(),
                 parse_mode="html",
@@ -349,8 +349,8 @@ def register(app, config):
         api = AliHappClient()
         if not api.configured:
             await query.message.edit_text(
-                "🧪 نتیجه بررسی اتصال هرمس\\n\\n"
-                "🔴 کلید اتصال در تنظیمات هاست پیدا نشد.\\n"
+                "🧪 نتیجه بررسی اتصال هرمس\n\n"
+                "🔴 کلید اتصال در تنظیمات هاست پیدا نشد.\n"
                 "متغیر ALIHAPP_API_KEY باید در بخش Variables هاست تنظیم شود.",
                 reply_markup=_home_keyboard(),
             )
@@ -405,7 +405,7 @@ def register(app, config):
             results.append("⛔ تا اصلاح کلید اتصال، سفارش جدید ثبت نکنید.")
 
         await query.message.edit_text(
-            "🧪 نتیجه بررسی اتصال Hermes\\n\\n" + "\\n".join(results),
+            "🧪 نتیجه بررسی اتصال Hermes\n\n" + "\n".join(results),
             reply_markup=_home_keyboard(),
         )
 
@@ -484,7 +484,7 @@ def register(app, config):
             raise StopPropagation
         step = state.get("step")
         if step == "bulk_users":
-            raw_names = text.replace(",", "\\n").splitlines()
+            raw_names = text.replace(",", "\n").splitlines()
             usernames = []
             invalid = []
             for raw_name in raw_names:
@@ -501,9 +501,9 @@ def register(app, config):
                 await message.reply_text("حداقل یک نام کاربری معتبر و حداکثر ۳۰ اکانت بفرستید. دوباره تلاش کنید یا /cancel را بزنید.")
                 raise StopPropagation
             states[user_id] = {"step": "bulk_amount", "usernames": usernames}
-            warning = f"\\nموارد نامعتبر نادیده گرفته شدند: {len(invalid)}" if invalid else ""
+            warning = f"\nموارد نامعتبر نادیده گرفته شدند: {len(invalid)}" if invalid else ""
             await message.reply_text(
-                f"تعداد اکانت‌های انتخاب‌شده: {len(usernames)}{warning}\\nحالا چند گیگابایت به سقف هر اکانت اضافه شود؟",
+                f"تعداد اکانت‌های انتخاب‌شده: {len(usernames)}{warning}\nحالا چند گیگابایت به سقف هر اکانت اضافه شود؟",
             )
             raise StopPropagation
 
@@ -520,10 +520,10 @@ def register(app, config):
             state["step"] = "bulk_confirm"
             states[user_id] = state
             await message.reply_text(
-                "⚠️ تأیید عملیات گروهی\\n\\n"
-                f"تعداد اکانت‌ها: {len(usernames)}\\n"
-                f"افزایش حجم برای هر اکانت: {amount}GB\\n"
-                f"مجموع افزایش در صورت موفقیت همه: {amount * len(usernames)}GB\\n\\n"
+                "⚠️ تأیید عملیات گروهی\n\n"
+                f"تعداد اکانت‌ها: {len(usernames)}\n"
+                f"افزایش حجم برای هر اکانت: {amount}GB\n"
+                f"مجموع افزایش در صورت موفقیت همه: {amount * len(usernames)}GB\n\n"
                 "برای اجرا، تأیید کنید.",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("✅ تأیید افزایش حجم", callback_data="ali_admin_bulk_confirm")],
