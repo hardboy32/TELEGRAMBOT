@@ -1802,9 +1802,15 @@ def register(app, config):
         except Exception as e:
             print(f"Approve notification error: {e}")
 
-        await query.message.reply_text(
-            f"✅ پرداخت سفارش #{order_id} تأیید شد. در حال ساخت اکانت VPN..."
-        )
+        # A failed Telegram progress message must not stop provisioning after
+        # the card payment has already been approved.
+        try:
+            await query.message.reply_text(
+                f"✅ پرداخت سفارش #{order_id} تأیید شد. در حال ساخت اکانت VPN..."
+            )
+        except Exception as notify_error:
+            print(f"Admin progress notification failed for order #{order_id}: {notify_error}")
+
         # Provision immediately after payment approval; no second admin click.
         await _provision_approved_order(client, query, order_id)
         return
