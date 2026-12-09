@@ -1813,7 +1813,40 @@ def register(app, config):
             print(f"Admin progress notification failed for order #{order_id}: {notify_error}")
 
         # Provision immediately after payment approval; no second admin click.
-        await _provision_approved_order(client, query, order_id)
+        # Catch unexpected preflight/database failures too, because no provider
+        # mutation has started if the provisioning helper escapes unexpectedly.
+        try:
+            await _provision_approved_order(client, query, order_id)
+        except Exception as exc:
+            print(f"Unexpected provisioning preflight failure for order #{order_id}: {exc}")
+            refunded = False
+            try:
+                if not get_subscription_by_order(order_id):
+                    refunded = refund_wallet_order(
+                        order_id,
+                        "بازگشت اعتبار سفارش کارت‌به‌کارت به‌دلیل خطای پیش‌بررسی"
+                    )
+            except Exception as refund_error:
+                print(f"Preflight refund failed for order #{order_id}: {refund_error}")
+            try:
+                await client.send_message(
+                    order["user_id"],
+                    (
+                        "❌ فعال‌سازی انجام نشد و مبلغ به کیف پول شما برگشت داده شد.\n"
+                        if refunded else
+                        "⚠️ وضعیت سفارش نیاز به بررسی پشتیبانی دارد؛ لطفاً سفارش دیگری ثبت نکنید.\n"
+                    ) + f"🧾 سفارش: #{order_id}"
+                )
+            except Exception as notify_error:
+                print(f"Preflight failure customer notification failed #{order_id}: {notify_error}")
+            try:
+                await query.answer(
+                    "مبلغ به کیف پول برگشت داده شد." if refunded
+                    else "خطای پیش‌بررسی؛ بررسی دستی لازم است.",
+                    show_alert=True
+                )
+            except Exception as notify_error:
+                print(f"Preflight failure callback notification failed #{order_id}: {notify_error}")
         return
 
 
