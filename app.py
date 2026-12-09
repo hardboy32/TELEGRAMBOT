@@ -107,8 +107,8 @@ def load_config():
 
         config = json.load(f)
 
-    # Enable the one-time 500MB / one-hour trial for existing deployments too.
-    config["free_test_enabled"] = True
+    # Keep the admin's persisted feature-toggle choice across restarts.
+    config.setdefault("free_test_enabled", True)
 
     # Support standard host variables, a local .env file, and legacy config keys.
     # This helps deployments on hosts that store .env files instead of exporting
@@ -171,7 +171,7 @@ async def main():
         cleanup_temporary_files(force=True)
 
         print(
-            "Starting Cafe Hermes Bot..."
+            "Starting Hermes VPN Bot..."
         )
 
         first_config = load_config()
@@ -401,7 +401,7 @@ async def main():
             # Startup sync has already been verified before handlers are registered.
 
         print(
-            "Cafe Hermes Bot started successfully."
+            "Hermes VPN Bot started successfully."
         )
 
         await asyncio.Event().wait()
@@ -472,7 +472,7 @@ async def main():
                 )
 
         print(
-            "Cafe Hermes Bot stopped."
+            "Hermes VPN Bot stopped."
         )
 
 
