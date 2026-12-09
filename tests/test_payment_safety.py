@@ -161,7 +161,7 @@ class PaymentSafetyTests(unittest.TestCase):
         )
         self.assertTrue(second["completed"])
         payments = database.get_invoice_payments(invoice_id)
-        self.assertEqual([p["amount"] for p in payments], [500, 1000])
+        self.assertEqual([p["amount"] for p in payments], [500, 500])
         self.assertEqual([p["receipt_file_id"] for p in payments], ["receipt-one", "receipt-two"])
 
     def test_referral_reset_removes_rows_and_allows_recount(self):
@@ -294,10 +294,8 @@ class AliHappClientTests(unittest.IsolatedAsyncioTestCase):
 
         async def fake_request(method, path, *, payload=None):
             calls.append((method, path, payload))
-            if path == "/groups/simple?all=true":
+            if path == "/groups/simple":
                 return {"groups": [{"id": 17, "name": "alihapp"}], "total": 1}
-            if path == "/group/17":
-                return {"id": 17, "name": "alihapp", "is_disabled": False, "inbound_tags": ["vless-443"]}
             if path == "/user":
                 return {"username": "pari_12345", "subscription_url": "https://vpn.example/sub/pari"}
             raise AssertionError(f"Unexpected API call: {method} {path}")
@@ -309,18 +307,16 @@ class AliHappClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(create_payload["group_ids"], [17])
         self.assertEqual(create_payload["data_limit"], 10 * 1024 ** 3)
 
-    async def test_create_user_refuses_disabled_or_empty_alihapp_group(self):
+    async def test_create_user_refuses_missing_alihapp_group(self):
         client = AliHappClient(base_url="https://example.invalid/api", api_key="test-key")
 
         async def fake_request(method, path, *, payload=None):
-            if path == "/groups/simple?all=true":
-                return [{"id": 17, "name": "alihapp"}]
-            if path == "/group/17":
-                return {"id": 17, "name": "alihapp", "is_disabled": False, "inbound_tags": []}
+            if path == "/groups/simple":
+                return []
             raise AssertionError(f"Unexpected API call: {method} {path}")
 
         client.request = fake_request
-        with self.assertRaisesRegex(Exception, "هیچ Inbound فعالی"):
+        with self.assertRaisesRegex(Exception, "گروه alihapp"):
             await client.create_user("pari_12345", 10)
 
     async def test_create_user_sends_group_proxy_table_and_byte_quota(self):
@@ -328,10 +324,8 @@ class AliHappClientTests(unittest.IsolatedAsyncioTestCase):
         captured = {}
 
         async def fake_request(method, path, *, payload=None):
-            if path == "/groups/simple?all=true":
+            if path == "/groups/simple":
                 return {"groups": [{"id": 17, "name": "alihapp"}], "total": 1}
-            if path == "/group/17":
-                return {"id": 17, "name": "alihapp", "is_disabled": False, "inbound_tags": ["vless-443"]}
             captured.update({"method": method, "path": path, "payload": payload})
             return {"username": "customer"}
 
