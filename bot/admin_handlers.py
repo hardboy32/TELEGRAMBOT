@@ -18,6 +18,7 @@ from bot.remote_storage import store_media_message
 
 
 from bot.referrals import record_successful_purchase
+from bot.order_locks import serialize_user_order_action
 
 
 from bot.backup import (
@@ -438,6 +439,15 @@ def service_detail_keyboard(service_id):
             ]
         ]
     )
+
+
+def _order_callback_user_id(client, query):
+    try:
+        order_id = int(query.data.rsplit("_", 1)[1])
+    except (AttributeError, TypeError, ValueError):
+        return None
+    order = get_order(order_id)
+    return order.get("user_id") if order else None
 
 
 def order_keyboard(order_id, has_receipt=True, status="pending"):
@@ -1969,6 +1979,7 @@ def register(app, config):
     # Internal function only; no separate admin button.
     # =========================================================
 
+    @serialize_user_order_action(lambda client, query, order_id: (get_order(order_id) or {}).get("user_id"))
     async def _provision_approved_order(client, query, order_id):
 
         order = get_order(order_id)
@@ -3018,6 +3029,7 @@ def register(app, config):
     @app.on_callback_query(
         filters.regex(r"^admin_odelok_\d+$")
     )
+    @serialize_user_order_action(_order_callback_user_id)
     async def admin_order_delete_ok(client, query):
 
         if not admin(query.from_user.id, config):
@@ -3029,14 +3041,23 @@ def register(app, config):
 
         if order:
             linked_sub = get_subscription_by_order(order_id)
+            has_linked_subscription = bool(linked_sub)
             has_live_subscription = bool(
                 linked_sub and str(linked_sub.get("status") or "").lower() != "deleted"
             )
 
             username = str(order.get("username") or "").strip()
-            # If no active Hermes subscription is linked, verify the remote
-            # account before deleting history or issuing a wallet refund.
-            if not has_live_subscription and order.get("status") == "approved" and username:
+            # An approved order without any linked Hermes subscription may be
+            # awaiting provisioning, so verify its provider account before
+            # deleting or refunding it. The customer-level lock above ensures
+            # a live provisioning action has finished before this check.
+            if not has_live_subscription and order.get("status") == "approved":
+                if not username:
+                    await query.answer(
+                        "نام کاربری سفارش موجود نیست؛ حذف و بازپرداخت خودکار امن نیست.",
+                        show_alert=True
+                    )
+                    return
                 alihapp = AliHappClient()
                 if not alihapp.configured:
                     await query.answer(
@@ -3060,10 +3081,19 @@ def register(app, config):
                         )
                         return
 
-            # A live subscription remains active after its order history is
-            # deleted, so its successful payment must never be refunded.
-            if order.get("payment_method") == "wallet" and not has_live_subscription:
-                refund_wallet_order(order_id, "بازگشت وجه به‌دلیل حذف سفارش ناموفق توسط مدیریت")
+            # Any linked subscription (including an account later marked
+            # deleted) proves that provisioning succeeded previously. Refund
+            # only approved orders with no historical linked subscription.
+            if order.get("status") == "approved" and not has_linked_subscription:
+                if not refund_wallet_order(
+                    order_id,
+                    "بازگشت وجه به کیف پول پس از تأیید نبود اکانت سرویس و حذف سفارش توسط مدیریت"
+                ):
+                    await query.answer(
+                        "بازپرداخت ثبت نشد؛ سفارش برای بررسی دستی نگه داشته شد.",
+                        show_alert=True
+                    )
+                    return
 
             if not delete_order(order_id):
                 await query.answer("سفارش حذف نشد یا قبلاً حذف شده است.", show_alert=True)
