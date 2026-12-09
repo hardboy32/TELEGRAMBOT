@@ -202,11 +202,7 @@ def register(app, config):
         failed = []
         for username in usernames:
             try:
-                current = extract_user_data(await api.get_user(username))
-                limit = int(current.get("data_limit") or 0)
-                if limit <= 0:
-                    raise AliHappError("سقف فعلی نامحدود یا نامشخص است.")
-                await api.update_user(username, data_limit_bytes=limit + amount * _GB)
+                await api.add_user_volume(username, amount)
                 clear_subscription_alerts_by_username(username)
                 succeeded.append(username)
             except Exception as exc:
@@ -504,20 +500,20 @@ def register(app, config):
                 raise ValueError
             username = _safe_username(state.get("username"))
             api = AliHappClient()
-            current = extract_user_data(await api.get_user(username))
             if step == "addvol":
-                current_limit = int(current.get("data_limit") or 0)
-                if current_limit <= 0:
-                    raise AliHappError("سقف فعلی نامحدود یا نامشخص است؛ افزایش خودکار ممکن نیست.")
-                await api.update_user(username, data_limit_bytes=current_limit + amount * _GB)
+                # Share the same per-username lock as paid renewals and the
+                # bulk admin operation; never write a quota based on stale data.
+                await api.add_user_volume(username, amount)
                 clear_subscription_alerts_by_username(username)
                 result = f"{amount} گیگابایت به سقف فعلی اضافه شد."
-            elif step == "limit":
-                await api.update_user(username, volume_gb=amount)
-                clear_subscription_alerts_by_username(username)
-                result = f"سقف کل سرویس روی {amount} گیگابایت تنظیم شد."
-            elif step == "days":
-                raw_expire = current.get("expire")
+            elif step in ("limit", "days"):
+                current = extract_user_data(await api.get_user(username))
+                if step == "limit":
+                    await api.update_user(username, volume_gb=amount)
+                    clear_subscription_alerts_by_username(username)
+                    result = f"سقف کل سرویس روی {amount} گیگابایت تنظیم شد."
+                else:
+                    raw_expire = current.get("expire")
                 if isinstance(raw_expire, (int, float)) and raw_expire > 0:
                     base = datetime.fromtimestamp(raw_expire, tz=timezone.utc)
                 elif isinstance(raw_expire, str) and raw_expire.isdigit() and int(raw_expire) > 0:
@@ -529,10 +525,10 @@ def register(app, config):
                         base = datetime.now(timezone.utc)
                 else:
                     base = datetime.now(timezone.utc)
-                new_expire = int((max(base, datetime.now(timezone.utc)) + timedelta(days=amount)).timestamp())
-                await api.update_user(username, expire=new_expire)
-                clear_subscription_alerts_by_username(username)
-                result = f"{amount} روز به مهلت سرویس اضافه شد."
+                    new_expire = int((max(base, datetime.now(timezone.utc)) + timedelta(days=amount)).timestamp())
+                    await api.update_user(username, expire=new_expire)
+                    clear_subscription_alerts_by_username(username)
+                    result = f"{amount} روز به مهلت سرویس اضافه شد."
             else:
                 raise ValueError("عملیات ناشناخته است.")
             states.pop(user_id, None)
