@@ -503,7 +503,25 @@ def update_service(service_id, name=None, volume_gb=None, price=None):
 
     new_name = name if name is not None else service["name"]
     new_volume = volume_gb if volume_gb is not None else service["volume_gb"]
-    new_price = price if price is not None else service["price"]
+    if price is not None:
+        new_price = price
+    elif volume_gb is not None:
+        # Keep package pricing consistent with the configured per-GB rate
+        # whenever its volume is edited. An explicit price argument still
+        # allows the admin to set a custom price deliberately.
+        setting = conn.execute(
+            "SELECT value FROM settings WHERE key = ?",
+            ("price_per_gb",)
+        ).fetchone()
+        try:
+            unit_price = int(setting["value"]) if setting else 7000
+        except (TypeError, ValueError):
+            unit_price = 7000
+        if unit_price <= 0:
+            unit_price = 7000
+        new_price = int(new_volume) * unit_price
+    else:
+        new_price = service["price"]
 
     conn.execute("""
         UPDATE services
