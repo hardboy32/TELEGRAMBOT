@@ -343,15 +343,11 @@ def register(app, config):
         try:
             api = AliHappClient()
             group_id = await api.get_default_group_id()
-            details = await api.request("GET", f"/group/{group_id}")
-            tags = details.get("inbound_tags") or []
             text = (
                 "🧩 وضعیت گروه دسترسی Hermes\n\n"
-                f"نام: <code>گروه پیش‌فرض</code>\n"
-                f"شناسه: <code>{group_id}</code>\n"
-                f"وضعیت: {'غیرفعال' if details.get('is_disabled') else 'فعال'}\n"
-                f"Inboundها: {len(tags)}\n"
-                + ("\n".join(f"• <code>{html.escape(str(tag))}</code>" for tag in tags) if tags else "هیچ Inbound ثبت نشده است.")
+                "نام گروه: <code>alihapp</code>\n"
+                f"شناسه گروه: <code>{group_id}</code>\n"
+                "منبع بررسی: فهرست ساده گروه‌ها از API رسمی پنل"
             )
             await query.message.edit_text(text, reply_markup=_home_keyboard(), parse_mode="html")
             await query.answer()
