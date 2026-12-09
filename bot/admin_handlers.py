@@ -3183,13 +3183,14 @@ def register(app, config):
                     + "\n📥 باقی‌مانده: " + ("نامحدود" if limit <= 0 else _bytes_label(max(0, limit-used)))
                     + "\n📅 انقضا: " + str(api_user.get("expire") or "نامحدود")
                 )
-                api_url = api_user.get("subscription_url") or api_user.get("subscription_link") or api_user.get("subscription")
+                api_url = extract_subscription_url(raw)
                 if api_url:
-                    text += f"\n🔗 لینک سرویس:\n{html.escape(str(api_url))}"
+                    text += f"\n🔗 لینک سرویس:\n{html.escape(api_url)}"
             except Exception as api_error:
                 text += f"\n⚠️ دریافت اطلاعات سرویس ناموفق بود: {html.escape(str(api_error))}"
-        if sub.get("subscription_url"):
-            text += f"\n🔗 لینک:\n{sub['subscription_url']}"
+        saved_url = str(sub.get("subscription_url") or "").strip()
+        if saved_url.startswith(("https://", "http://")):
+            text += f"\n🔗 لینک ذخیره‌شده:\n{html.escape(saved_url)}"
 
         # AliHapp is authoritative for live account state. Do not expose
         # local-only status or username/config edits that could desynchronize it.
@@ -3294,10 +3295,17 @@ def register(app, config):
             await query.answer("اشتراک پیدا نشد.", show_alert=True)
             return
         try:
-            await AliHappClient().delete_user(sub["username"])
+            try:
+                await AliHappClient().delete_user(sub["username"])
+            except AliHappError as exc:
+                error_text = str(exc).lower()
+                # A remote 404 means the account is already absent; synchronize
+                # the local record instead of leaving a stale active entry.
+                if "404" not in error_text and "not found" not in error_text:
+                    raise
             update_subscription_fields(sub_id, subscription_url="", config_text="", status="deleted")
             await query.message.edit_text("🗑 اکانت از سرویس حذف شد؛ سابقه سفارش در Hermes باقی ماند.")
-            await query.answer("اکانت حذف شد.")
+            await query.answer("اکانت حذف شد یا از قبل وجود نداشت.")
         except Exception as exc:
             await query.answer(f"خطا: {str(exc)[:180]}", show_alert=True)
 
