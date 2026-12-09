@@ -215,6 +215,14 @@ class AliHappClient:
             )
             return updated, current
 
+    async def set_user_volume_limit(self, username, volume_gb):
+        """Replace an account's total quota under the shared mutation lock."""
+        amount_gb = int(volume_gb)
+        if amount_gb <= 0:
+            raise AliHappError("سقف حجم باید بیشتر از صفر باشد.")
+        async with _user_mutation_lock(username):
+            return await self.update_user(username, volume_gb=amount_gb)
+
     async def renew_user(self, username, add_volume_gb):
         # A renewal also reactivates an account disabled after expiry.
         updated, current = await self.add_user_volume(
