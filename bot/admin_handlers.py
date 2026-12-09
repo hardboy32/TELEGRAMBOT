@@ -902,7 +902,7 @@ def register(app, config):
             }
 
             await message.reply_text(
-                "📢 متن پیام همگانی را ارسال کنید:"
+                "📢 پیام همگانی را ارسال کنید.\n\nمی‌توانید متن، عکس همراه کپشن، ویدیو یا فایل بفرستید:"
             )
 
             raise StopPropagation
@@ -3873,7 +3873,7 @@ def register(app, config):
         }
 
         await query.message.reply_text(
-            "📢 متن پیام همگانی را ارسال کنید:"
+            "📢 پیام همگانی را ارسال کنید.\n\nمی‌توانید متن، عکس همراه کپشن، ویدیو یا فایل بفرستید:"
         )
 
         await query.answer()
