@@ -80,6 +80,7 @@ def _order_status_label(status):
         "approved": "تأیید پرداخت‌شده ✅",
         "rejected": "رد شده ❌",
         "completed": "تکمیل‌شده ✅",
+        "refunded": "وجه برگشت داده شد 💰",
     }.get(str(status or "").lower(), "نامشخص")
 
 
