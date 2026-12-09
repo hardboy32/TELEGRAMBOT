@@ -350,8 +350,11 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
         # wallet debit can be reversed. After a request is sent, refund only
         # on an explicit provider rejection and only when no local subscription exists.
         safe_to_refund = not api_mutation_started or _is_definite_api_rejection(exc)
-        has_local_subscription = True
+        has_local_subscription = False
         if safe_to_refund and api_mutation_started:
+            # If verification fails, default to present and do not risk refunding
+            # while the provider may already have created the service.
+            has_local_subscription = True
             try:
                 has_local_subscription = bool(get_subscription_by_order(order_id))
             except Exception as check_error:
