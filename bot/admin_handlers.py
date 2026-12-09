@@ -3137,18 +3137,24 @@ def register(app, config):
             return
 
         uid = sub["user_id"]
-        cfg = (sub.get("config_text") or "—")
+        cfg = str(sub.get("config_text") or "—")
         if len(cfg) > 200:
             cfg = cfg[:200] + "..."
+        status_label = {
+            "active": "فعال",
+            "inactive": "غیرفعال",
+            "disabled": "غیرفعال",
+            "expired": "منقضی‌شده",
+        }.get(str(sub.get("status") or "").lower(), str(sub.get("status") or "نامشخص"))
 
         text = (
             f"📦 مدیریت اشتراک #{sub_id}\n\n"
             f"👤 کاربر: <code>{uid}</code>\n"
-            f"📦 سرویس: {sub['service_name']}\n"
-            f"👤 نام کاربری: <code>{sub['username']}</code>\n"
-            f"🔵 وضعیت: {sub['status']}\n"
+            f"📦 سرویس: {html.escape(str(sub.get('service_name') or '—'))}\n"
+            f"👤 نام کاربری: <code>{html.escape(str(sub.get('username') or '—'))}</code>\n"
+            f"🔵 وضعیت: {html.escape(status_label)}\n"
             f"📅 ایجاد: {format_jalali_datetime(sub.get('created_at'))}\n\n"
-            f"⚙️ کانفیگ:\n<code>{cfg}</code>\n"
+            f"⚙️ کانفیگ:\n<code>{html.escape(cfg)}</code>\n"
         )
         api = AliHappClient()
         if api.configured and sub.get("username"):
