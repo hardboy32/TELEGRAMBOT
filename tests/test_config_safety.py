@@ -50,7 +50,8 @@ class RemoteStorageTokenTests(unittest.IsolatedAsyncioTestCase):
             started = await remote_storage.start_storage(object())
             self.assertTrue(started)
             self.assertEqual(remote_storage.BOT_TOKEN, "resolved-token")
-        await remote_storage.stop_storage()
+            with patch.object(remote_storage, "sync_all", new=AsyncMock(return_value=True)):
+                await remote_storage.stop_storage()
 
 
 if __name__ == "__main__":

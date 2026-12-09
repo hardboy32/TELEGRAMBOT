@@ -359,16 +359,18 @@ def _sanitized_config():
         if not isinstance(data, dict):
             return None
 
-        for key in (
+        secret_keys = {
             "api_id",
             "api_hash",
             "bot_token",
             "payment_card",
-            "payment_name"
-        ):
-            data.pop(key, None)
-
-        return data
+            "payment_name",
+            "alihapp_api_key",
+        }
+        return {
+            key: value for key, value in data.items()
+            if str(key).lower() not in secret_keys
+        }
 
     except Exception as e:
         print(
