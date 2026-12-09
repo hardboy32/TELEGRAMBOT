@@ -30,6 +30,17 @@ class FreeTestClaimTests(unittest.TestCase):
         self.assertTrue(database.release_free_test_claim(456))
         self.assertTrue(database.claim_free_test(456, "trial_456_54321", 3000))
 
+    def test_releasing_failed_trial_also_removes_its_local_subscription(self):
+        database.add_or_update_user(789, "trialuser", "Trial User")
+        self.assertTrue(database.claim_free_test(789, "trial_789_12345", 2000))
+        subscription_id = database.save_subscription(
+            789, None, "Trial 500MB", "trial_789_12345",
+            "https://example.invalid/sub/trial", None
+        )
+        self.assertTrue(database.release_free_test_claim(789, subscription_id))
+        self.assertIsNone(database.get_subscription(subscription_id))
+        self.assertTrue(database.claim_free_test(789, "trial_789_54321", 3000))
+
 
 if __name__ == "__main__":
     unittest.main()

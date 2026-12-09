@@ -9,6 +9,7 @@ from bot.alihapp import (
     AliHappClient, extract_user_data, extract_subscription_url
 )
 from bot.helpers import append_username_suffix, format_jalali_datetime, calc
+from bot.messages import order_text, payment
 
 
 class JalaliDateTests(unittest.TestCase):
@@ -17,6 +18,22 @@ class JalaliDateTests(unittest.TestCase):
             format_jalali_datetime("2026-12-09 03:42:18"),
             "1405/09/18 - 03:42"
         )
+
+
+class UserMessageTests(unittest.TestCase):
+    def test_order_preview_instructions_match_payment_method_buttons(self):
+        service = {"id": 1, "name": "Test", "volume_gb": 10, "price": 70000}
+        purchase_text = order_text(service, "user_12345", 0, 70000, "buy")
+        renew_text = order_text(service, "user_12345", 0, 70000, "renew")
+        self.assertIn("روش پرداخت موردنظر را انتخاب کنید", purchase_text)
+        self.assertIn("روش پرداخت موردنظر را انتخاب کنید", renew_text)
+        self.assertNotIn("تأیید خرید", purchase_text)
+        self.assertNotIn("تأیید تمدید", renew_text)
+
+    def test_payment_details_are_html_escaped(self):
+        content = payment("1234<&", "A&B <VIP>")
+        self.assertIn("1234&lt;&amp;", content)
+        self.assertIn("A&amp;B &lt;VIP&gt;", content)
 
 
 class SubscriptionQrTests(unittest.TestCase):
@@ -149,6 +166,16 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertTrue(database.remove_partner(100))
         self.assertFalse(database.is_partner(100))
 
+    def test_legacy_ledger_does_not_change_new_pending_order_after_another_order_is_approved(self):
+        first = self._order()
+        second = self._order()
+        self.assertTrue(database.set_receipt(first, "receipt-first"))
+        self.assertTrue(database.approve_order(first))
+        second_order = database.get_order(second)
+        self.assertEqual(second_order["balance_before"], 0)
+        self.assertEqual(second_order["expected_total"], second_order["final_price"])
+        self.assertEqual(second_order["expected_total"], 1000)
+
     def test_multiple_pending_orders_are_independent(self):
         first = self._order()
         second = self._order()
@@ -191,6 +218,43 @@ class PaymentSafetyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self._order()
         self.assertIsNotNone(invoice_id)
+
+    def test_approving_final_invoice_receipt_records_only_the_remaining_amount(self):
+        invoice_id = database.create_invoice(100, "Invoice", 1000)
+        self.assertTrue(database.set_invoice_receipt(invoice_id, "receipt-one"))
+        first = database.record_invoice_partial_payment(invoice_id, 400, created_by=9)
+        self.assertFalse(first["completed"])
+        self.assertTrue(database.set_invoice_receipt(invoice_id, "receipt-two"))
+        self.assertTrue(database.mark_invoice_paid(invoice_id, created_by=9))
+        invoice = database.get_invoice(invoice_id)
+        self.assertEqual(invoice["paid_amount"], 1000)
+        self.assertEqual([p["amount"] for p in database.get_invoice_payments(invoice_id)], [400, 600])
+
+    def test_zero_amount_invoice_can_be_completed_without_zero_payment_row(self):
+        invoice_id = database.create_invoice(100, "Zero invoice", 0)
+        self.assertTrue(database.mark_invoice_paid(invoice_id))
+        self.assertEqual(database.get_invoice(invoice_id)["status"], "paid")
+        self.assertEqual(database.get_invoice_payments(invoice_id), [])
+
+    def test_zero_amount_coupon_order_refund_releases_coupon_once(self):
+        self.assertTrue(database.create_coupon("FREE100", 100, max_uses=1))
+        order_id = database.create_order(
+            user_id=100, service_id=None, service_name="Free package",
+            order_type="buy", username="customer", original_price=1000,
+            discount_percent=100, final_price=0, coupon="FREE100", volume_gb=10
+        )
+        self.assertEqual(database.get_order(order_id)["expected_total"], 0)
+        self.assertTrue(database.set_receipt(order_id, "free-receipt"))
+        self.assertTrue(database.approve_order(order_id))
+        self.assertTrue(database.refund_wallet_order(order_id, "zero amount test refund"))
+        self.assertEqual(database.get_order(order_id)["status"], "refunded")
+        with sqlite3.connect(database.DB_PATH) as conn:
+            used_count = conn.execute("SELECT used_count FROM coupons WHERE code = 'FREE100'").fetchone()[0]
+        self.assertEqual(used_count, 0)
+        self.assertTrue(database.refund_wallet_order(order_id, "duplicate zero refund"))
+        with sqlite3.connect(database.DB_PATH) as conn:
+            used_count = conn.execute("SELECT used_count FROM coupons WHERE code = 'FREE100'").fetchone()[0]
+        self.assertEqual(used_count, 0)
 
     def test_invoice_partial_payments_keep_individual_receipt_history(self):
         invoice_id = database.create_invoice(100, "Invoice", 1000)

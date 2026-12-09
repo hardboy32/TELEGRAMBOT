@@ -144,8 +144,10 @@ async def _live_subscription_details(sub):
         ]
         if user.get('online_at'): lines.append(f"🟢 آخرین اتصال: {_format_api_expire(user.get('online_at'))}")
         if user.get('created_at'): lines.append(f"🗓 ایجاد اکانت: {_format_api_expire(user.get('created_at'))}")
-        url = user.get('subscription_url') or user.get('subscription_link') or user.get('subscription') or sub.get('subscription_url') or ''
-        return '\n'.join(lines), str(url or ''), None
+        url = extract_subscription_url(raw) or str(sub.get('subscription_url') or '').strip()
+        if not url.startswith(('https://', 'http://')):
+            url = ''
+        return '\n'.join(lines), url, None
     except AliHappError as exc: return None, None, "خطای موقت هنگام دریافت وضعیت اشتراک."
     except Exception as exc:
         print(f"AliHapp status lookup error for {username}: {exc}")
@@ -924,6 +926,7 @@ def register(app, config):
                 await message.reply_text("🎁 شما قبلاً اشتراک تست خود را دریافت کرده‌اید. هر کاربر فقط یک بار امکان دریافت تست دارد.", reply_markup=_menu(config, user_id))
                 return
             api = AliHappClient()
+            trial_subscription_id = None
             try:
                 payload = await api.create_user(
                     username=trial_username,
@@ -934,21 +937,28 @@ def register(app, config):
                 trial_url = extract_subscription_url(payload)
                 if not trial_url:
                     raise AliHappError("لینک اشتراک تست دریافت نشد.")
-                sub_id = save_subscription(
+                trial_subscription_id = save_subscription(
                     user_id=user_id, order_id=None,
                     service_name="اشتراک تست ۵۰۰ مگابایتی",
                     username=trial_username, subscription_url=trial_url,
                     config_text=None
                 )
-                if not complete_free_test(user_id, sub_id):
+                if not complete_free_test(user_id, trial_subscription_id):
                     raise RuntimeError("ثبت نهایی سهمیه تست ناموفق بود.")
             except Exception as exc:
                 print(f"Hermes free trial provisioning failed for {user_id}: {exc}")
                 # Creation may have timed out after the panel accepted it. Try
                 # deleting the deterministic username before releasing the claim.
                 try:
-                    await api.delete_user(trial_username)
-                    release_free_test_claim(user_id)
+                    try:
+                        await api.delete_user(trial_username)
+                    except AliHappError as cleanup_error:
+                        cleanup_message = str(cleanup_error).lower()
+                        if '404' not in cleanup_message and 'not found' not in cleanup_message:
+                            raise
+                    released = release_free_test_claim(user_id, trial_subscription_id)
+                    if not released:
+                        raise RuntimeError('رزرو تست رایگان برای آزادسازی پیدا نشد.')
                 except Exception as cleanup_error:
                     print(f"Trial cleanup needs review for {trial_username}: {cleanup_error}")
                     await message.reply_text("⚠️ ساخت تست به مشکل خورد و وضعیت آن در حال بررسی است؛ لطفاً دوباره درخواست ندهید.")
@@ -956,6 +966,7 @@ def register(app, config):
                 await message.reply_text("❌ ساخت اشتراک تست ناموفق بود. سهمیه تست شما مصرف نشده؛ لطفاً کمی بعد دوباره تلاش کنید.", reply_markup=_menu(config, user_id))
                 return
 
+            sub_id = trial_subscription_id
             await message.reply_text(
                 "🎉 اشتراک تست شما فعال شد!\n\n"
                 "💾 حجم: ۵۰۰ مگابایت\n⏱ مدت اعتبار: ۱ ساعت\n"
@@ -1740,7 +1751,8 @@ def register(app, config):
             payment(
                 config.get("payment_card", "YOUR_CARD"),
                 config.get("payment_name", "CARD_OWNER")
-            )
+            ),
+            parse_mode=enums.ParseMode.HTML
         )
 
         await query.answer()
@@ -1917,7 +1929,7 @@ def register(app, config):
                         f"💰 مبلغ پرداختی: {format_price(order['final_price'])} تومان"
                     )
                 receipt_lines.extend([
-                    f"🔵 وضعیت: {html.escape(str(order.get('status') or 'pending'))}",
+                    f"🔵 وضعیت: {_order_status_label(order.get('status'))}",
                     f"📅 تاریخ: {format_jalali_datetime(order.get('created_at'))}",
                 ])
 
@@ -2231,7 +2243,7 @@ def register(app, config):
             f"👤 نام کاربری: {sub['username']}\n"
             f"💰 مبلغ: {format_price(calc(service['price'], partner_discount)[1])} تومان"
             + ("\n🤝 تخفیف همکار: ۱۵٪" if partner_discount else "")
-            + "\n\nبرای ادامه تأیید کنید:",
+            + "\n\nبرای ادامه، روش پرداخت موردنظر را انتخاب کنید:",
             reply_markup=InlineKeyboardMarkup(
                 [
                     [

@@ -639,7 +639,7 @@ def record_invoice_partial_payment(invoice_id, amount, created_by=None):
 
 
 def _rebalance_pending_order_balances(cur, user_id):
-    """Allocate a customer's current balance across pending orders once each."""
+    """Reconcile only legacy pending orders that already have a ledger snapshot."""
     balance_row = cur.execute(
         "SELECT COALESCE(SUM(amount), 0) AS balance "
         "FROM customer_ledger WHERE user_id = ?",
@@ -649,6 +649,7 @@ def _rebalance_pending_order_balances(cur, user_id):
     pending = cur.execute("""
         SELECT id, final_price FROM orders
         WHERE user_id = ? AND status = 'pending'
+          AND COALESCE(balance_before, 0) != 0
         ORDER BY id ASC
     """, (user_id,)).fetchall()
     for item in pending:
@@ -1942,29 +1943,29 @@ def refund_wallet_order(order_id, reason="بازگشت وجه به‌دلیل ن
         conn.close()
         return False
 
-    amount = int(order["expected_total"] or 0)
-    changed = False
-    if amount > 0:
+    amount = max(0, int(order["expected_total"] or 0))
+    # Record even a zero-value refund so retries remain idempotent and any
+    # reserved coupon use can be released exactly once.
+    cur.execute("""
+        INSERT OR IGNORE INTO wallet_transactions
+        (user_id, amount, transaction_type, description, reference_type, reference_id, created_at)
+        VALUES (?, ?, 'refund', ?, 'order', ?, ?)
+    """, (order["user_id"], amount, f"{reason} | سفارش #{order_id}", order_id, now()))
+    changed = cur.rowcount == 1
+    if changed and order["coupon"]:
         cur.execute("""
-            INSERT OR IGNORE INTO wallet_transactions
-            (user_id, amount, transaction_type, description, reference_type, reference_id, created_at)
-            VALUES (?, ?, 'refund', ?, 'order', ?, ?)
-        """, (order["user_id"], amount, f"{reason} | سفارش #{order_id}", order_id, now()))
-        changed = cur.rowcount == 1
-        if changed and order["coupon"]:
-            cur.execute("""
-                UPDATE coupons SET used_count = MAX(0, used_count - 1)
-                WHERE code = ?
-            """, (str(order["coupon"]).upper(),))
+            UPDATE coupons SET used_count = MAX(0, used_count - 1)
+            WHERE code = ?
+        """, (str(order["coupon"]).upper(),))
 
-    if changed or amount <= 0:
+    if changed:
         cur.execute(
             "UPDATE orders SET status = 'refunded' WHERE id = ? AND status IN ('approved', 'completed')",
             (order_id,)
         )
     conn.commit()
     conn.close()
-    return changed or amount <= 0
+    return changed
 
 
 def create_wallet_topup_invoice(user_id, amount):
@@ -2162,19 +2163,25 @@ def mark_invoice_paid(invoice_id, created_by=None, paid_amount=None):
         conn.rollback()
         conn.close()
         return False
-    amount = invoice["total_amount"] if paid_amount is None else int(paid_amount)
-    if amount < invoice["total_amount"] or amount < 0:
+    old_paid = int(invoice.get("paid_amount") or 0)
+    remaining = max(0, int(invoice.get("total_amount") or 0) - old_paid)
+    # The receipt being approved covers the outstanding amount, not the
+    # invoice's original total a second time after prior partial payments.
+    amount = remaining if paid_amount is None else int(paid_amount)
+    if amount < remaining or amount < 0:
         conn.rollback()
         conn.close()
         return False
-    cur.execute("""
-        INSERT INTO invoice_payments (invoice_id, amount, receipt_file_id, created_at, created_by)
-        VALUES (?, ?, ?, ?, ?)
-    """, (invoice_id, amount, invoice.get("receipt_file_id"), now(), created_by))
+    new_paid = old_paid + amount
+    if amount > 0:
+        cur.execute("""
+            INSERT INTO invoice_payments (invoice_id, amount, receipt_file_id, created_at, created_by)
+            VALUES (?, ?, ?, ?, ?)
+        """, (invoice_id, amount, invoice.get("receipt_file_id"), now(), created_by))
     cur.execute("""
         UPDATE invoices SET status = 'paid', paid_at = ?, paid_amount = ?, receipt_file_id = NULL
         WHERE id = ? AND status = 'pending'
-    """, (now(), amount, invoice_id))
+    """, (now(), new_paid, invoice_id))
     if cur.rowcount != 1:
         conn.rollback()
         conn.close()
@@ -2344,9 +2351,25 @@ def complete_free_test(user_id, subscription_id):
     return changed
 
 
-def release_free_test_claim(user_id):
+def release_free_test_claim(user_id, subscription_id=None):
+    """Release a failed trial claim and its local subscription in one transaction."""
     conn = get_connection()
-    cur = conn.execute(
+    cur = conn.cursor()
+    cur.execute("BEGIN IMMEDIATE")
+    claim = cur.execute(
+        "SELECT 1 FROM free_test_claims WHERE user_id = ? AND status = 'provisioning'",
+        (int(user_id),)
+    ).fetchone()
+    if not claim:
+        conn.rollback()
+        conn.close()
+        return False
+    if subscription_id is not None:
+        cur.execute(
+            "DELETE FROM subscriptions WHERE id = ? AND user_id = ?",
+            (int(subscription_id), int(user_id))
+        )
+    cur.execute(
         "DELETE FROM free_test_claims WHERE user_id = ? AND status = 'provisioning'",
         (int(user_id),)
     )
