@@ -206,7 +206,9 @@ def _order_confirmation_markup(state):
 
 async def _reconfirm_if_price_changed(query, user_id, state, service, discount, final_price, order_type, coupon=None):
     quoted_price = state.get("quoted_final_price")
-    if quoted_price is None or int(quoted_price) == int(final_price):
+    # Missing snapshots belong to workflows created by an older bot version;
+    # they must be shown once more before a payment can be accepted.
+    if quoted_price is not None and int(quoted_price) == int(final_price):
         return False
 
     # The confirmed amount must remain the amount the customer saw. Clear any
