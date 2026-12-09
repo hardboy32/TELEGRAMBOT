@@ -25,9 +25,6 @@ from bot.database import (
     get_invoice,
     set_invoice_receipt,
     mark_invoice_paid,
-    get_customer_balance,
-    get_available_customer_balance,
-    get_customer_ledger,
     get_user_invoices,
     get_setting,
     create_wallet_topup_invoice,
@@ -49,7 +46,8 @@ from bot.helpers import (
     normalize_username,
     valid_username,
     append_username_suffix,
-    format_price
+    format_price,
+    format_jalali_datetime
 )
 
 from bot.keyboards import (
@@ -745,25 +743,13 @@ def register(app, config):
 
         if text == "👤 حساب من":
             user = get_user(user_id) or {}
-            balance = get_customer_balance(user_id)
-            label = "بدهکار" if balance > 0 else ("بستانکار" if balance < 0 else "تسویه")
             lines = [
                 "👤 حساب شما",
                 "",
                 f"🆔 شناسه: {user_id}",
                 f"👤 نام کاربری: {user.get('username') or 'ندارد'}",
                 f"📅 عضویت: {user.get('joined_at') or '—'}",
-                f"💰 مانده حساب: {format_price(abs(balance))} تومان ({label})",
             ]
-            entries = get_customer_ledger(user_id, 5)
-            if entries:
-                lines.extend(["", "📒 آخرین گردش حساب:"])
-                for item in entries:
-                    sign = "+" if item["amount"] > 0 else "−"
-                    lines.append(
-                        f"{sign}{format_price(abs(item['amount']))} تومان | "
-                        f"{item['description']} | {item['created_at']}"
-                    )
             invoices = get_user_invoices(user_id, 10)
             pending = [x for x in invoices if x.get("status") == "pending"]
             if pending:
@@ -1015,7 +1001,7 @@ def register(app, config):
                         discount,
                         final_price,
                         "renew",
-                        balance=get_available_customer_balance(user_id)
+                        coupon=new_state.get("coupon")
                     ),
                     reply_markup=confirm_reply_keyboard()
                 )
@@ -1466,7 +1452,6 @@ def register(app, config):
                     username,
                     discount,
                     final_price,
-                    balance=get_available_customer_balance(user_id)
                 ),
                 reply_markup=confirm_order_keyboard()
             )
@@ -1648,9 +1633,9 @@ def register(app, config):
         )
 
         order = get_order(order_id)
-        expected = order.get("expected_total", order.get("final_price", final_price)) if order else final_price
+        payable = int(order.get("final_price", final_price)) if order else int(final_price)
         await query.message.reply_text(
-            f"💰 مبلغ قابل پرداخت با احتساب مانده حساب: {format_price(expected)} تومان\n\n"
+            f"💰 مبلغ قابل پرداخت: {format_price(payable)} تومان\n\n"
             + payment(
                 config.get("payment_card", "YOUR_CARD"),
                 config.get("payment_name", "CARD_OWNER")
@@ -1825,27 +1810,36 @@ def register(app, config):
                     else "تمدید"
                 )
 
+                coupon_code = str(order.get("coupon") or "").strip()
+                receipt_lines = [
+                    request_title,
+                    "",
+                    f"📌 نوع درخواست: {request_type}",
+                    f"🧾 سفارش: #{order['id']}",
+                    f"👤 کاربر: <a href=\"tg://user?id={int(user_id)}\">{int(user_id)}</a>",
+                    f"📦 سرویس: {html.escape(str(order.get('service_name') or '—'))}",
+                    f"👤 نام کاربری سرویس: <code>{html.escape(str(order.get('username') or '—'))}</code>",
+                ]
+                if coupon_code:
+                    receipt_lines.extend([
+                        f"🎟️ کد تخفیف: <code>{html.escape(coupon_code)}</code>",
+                        f"قیمت قبل از تخفیف: {format_price(order['original_price'])} تومان",
+                        f"تخفیف: {int(order.get('discount_percent') or 0)}٪",
+                        f"💰 مبلغ پس از تخفیف: {format_price(order['final_price'])} تومان",
+                    ])
+                else:
+                    receipt_lines.append(
+                        f"💰 مبلغ پرداختی: {format_price(order['final_price'])} تومان"
+                    )
+                receipt_lines.extend([
+                    f"🔵 وضعیت: {html.escape(str(order.get('status') or 'pending'))}",
+                    f"📅 تاریخ: {format_jalali_datetime(order.get('created_at'))}",
+                ])
+
                 await client.send_photo(
                     admin_id,
                     message.photo.file_id,
-                    caption=(
-                        f"{request_title}\n\n"
-                        f"📌 نوع درخواست: {request_type}\n"
-                        f"🆔 شماره سفارش: #{order['id']}\n"
-                        f"👤 شناسه کاربر: <code>{user_id}</code>\n"
-                        f"📦 سرویس: {order['service_name']}\n"
-                        f"👤 نام کاربری: <code>{order['username']}</code>\n"
-                        f"💰 قیمت اصلی: "
-                        f"{format_price(order['original_price'])} تومان\n"
-                        f"🎟️ تخفیف: {order['discount_percent']}%\n"
-                        f"💵 مبلغ سرویس پس از تخفیف: "
-                        f"{format_price(order['final_price'])} تومان\n"
-                        f"📒 مانده قبلی حساب: {format_price(abs(order.get('balance_before', 0)))} تومان "
-                        f"({'بدهکار' if order.get('balance_before', 0) > 0 else ('بستانکار' if order.get('balance_before', 0) < 0 else 'تسویه')})\n"
-                        f"💰 مبلغ مورد انتظار: {format_price(order.get('expected_total', order['final_price']))} تومان\n"
-                        f"🔵 وضعیت: {order['status']}\n"
-                        f"📅 تاریخ: {order['created_at']}"
-                    ),
+                    caption="\n".join(receipt_lines),
                     parse_mode=enums.ParseMode.HTML,
                     reply_markup=InlineKeyboardMarkup(
                         [
@@ -2266,12 +2260,9 @@ def register(app, config):
         )
 
         order = get_order(order_id)
-        expected = (
-            order.get("expected_total", order.get("final_price", service["price"]))
-            if order else service["price"]
-        )
+        payable = int(order.get("final_price", renew_price)) if order else int(renew_price)
         await query.message.reply_text(
-            f"💰 مبلغ قابل پرداخت با احتساب مانده حساب: {format_price(expected)} تومان\n\n"
+            f"💰 مبلغ قابل پرداخت: {format_price(payable)} تومان\n\n"
             + payment(
                 config.get("payment_card", "YOUR_CARD"),
                 config.get("payment_name", "CARD_OWNER")
