@@ -29,7 +29,7 @@ async def record_successful_purchase(client, invited_user_id, order_id):
                     inviter_id,
                     "🎉 تبریک! پنج دعوت موفق برای شما ثبت شد.\n\n"
                     f"🎁 پاداش {10}GB در Hermes ثبت شد (شناسه پاداش: #{reward_id}).\n"
-                    "برای اعمال حجم روی اشتراک، مدیریت باید آن را در پنل علی‌هاپ اضافه کند."
+                    "برای فعال‌شدن حجم هدیه روی اشتراک، مدیریت آن را برای شما اعمال می‌کند."
                 )
             except Exception as notify_error:
                 print(f"Referral reward notification failed for user {inviter_id}: {notify_error}")

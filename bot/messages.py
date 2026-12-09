@@ -1,3 +1,6 @@
+import html
+
+
 def welcome(name):
     return (
         f"👋 سلام {name} عزیز!\n\n"
@@ -15,8 +18,8 @@ def join_required(channel):
 
 
 def payment(card, name):
-    card = str(card).strip()
-    name = str(name).strip()
+    card = html.escape(str(card).strip())
+    name = html.escape(str(name).strip())
 
     return (
         "💳 اطلاعات پرداخت\n\n"
@@ -31,11 +34,11 @@ def order_text(service, username, discount, final_price, order_type="buy", coupo
     if order_type == "renew":
         title = "🔄 تمدید سرویس"
         intro = "اطلاعات تمدید سرویس شما:"
-        action = "اگر اطلاعات صحیح است، روی «✅ تأیید تمدید» بزنید."
+        action = "اگر اطلاعات صحیح است، روش پرداخت موردنظر را انتخاب کنید."
     else:
         title = "🧾 خرید سرویس"
         intro = "اطلاعات سرویس انتخابی شما:"
-        action = "اگر اطلاعات صحیح است، روی «✅ تأیید خرید» بزنید."
+        action = "اگر اطلاعات صحیح است، روش پرداخت موردنظر را انتخاب کنید."
 
     text = (
         f"{title}\n\n"
@@ -49,7 +52,7 @@ def order_text(service, username, discount, final_price, order_type="buy", coupo
         text += (
             f"💰 قیمت اصلی: {service['price']:,} تومان\n"
             f"🎟️ کد تخفیف: {coupon}\n"
-            f"📉 میزان تخفیف: {int(discount)}٪\n"
+            f"📉 میزان تخفیف نهایی: {int(discount)}٪\n"
             f"💵 مبلغ پس از تخفیف: {int(final_price):,} تومان\n"
         )
     elif int(discount or 0) > 0:

@@ -2056,13 +2056,19 @@ def register(app, config):
                 except Exception as send_error:
                     print(f"AliHapp customer notification error for order #{order_id}: {send_error}")
 
-                await query.message.reply_text(
-                    f"✅ سرویس سفارش #{order_id} در پنل VPN ساخته و ثبت شد.\n"
-                    f"🌍 گروه: {html.escape(group_name)}\n"
-                    f"💾 حجم: {volume_gb}GB",
-                    parse_mode=enums.ParseMode.HTML,
-                )
-                await query.answer("سرویس با موفقیت ساخته شد.")
+                try:
+                    await query.message.reply_text(
+                        f"✅ سرویس سفارش #{order_id} در پنل VPN ساخته و ثبت شد.\n"
+                        f"🌍 گروه: {html.escape(group_name)}\n"
+                        f"💾 حجم: {volume_gb}GB",
+                        parse_mode=enums.ParseMode.HTML,
+                    )
+                except Exception as notify_error:
+                    print(f"Admin provisioning success notification failed for order #{order_id}: {notify_error}")
+                try:
+                    await query.answer("سرویس با موفقیت ساخته شد.")
+                except Exception as notify_error:
+                    print(f"Admin provisioning callback acknowledgement failed for order #{order_id}: {notify_error}")
                 return
             except Exception as exc:
                 print(f"AliHapp provisioning error for order #{order_id}: {exc}")

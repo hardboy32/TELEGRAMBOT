@@ -102,13 +102,6 @@ class AliHappClient:
     async def users(self):
         return await self.request("GET", "/users")
 
-    async def nodes(self):
-        """Read configured panel nodes; availability depends on AliHapp build and API scope."""
-        return await self.request("GET", "/nodes")
-
-    async def get_node(self, node_id):
-        return await self.request("GET", f"/node/{int(node_id)}")
-
     async def get_default_group_id(self):
         """Resolve the single Hermes access group by its stable panel name."""
         # Use only the documented simple-groups endpoint. The AliHapp API
