@@ -194,6 +194,41 @@ def _remember_receipt_target(user_id, order_id):
         receipt_targets.pop(user_id, None)
 
 
+def _order_confirmation_markup(state):
+    if state.get("step") == "renew_confirm":
+        return InlineKeyboardMarkup([
+            [InlineKeyboardButton("💳 پرداخت کارت‌به‌کارت", callback_data="confirm_renew")],
+            [InlineKeyboardButton("💰 پرداخت با کیف پول", callback_data="confirm_wallet_renew")],
+            [InlineKeyboardButton("❌ لغو", callback_data="user_home")],
+        ])
+    return confirm_order_keyboard()
+
+
+async def _reconfirm_if_price_changed(query, user_id, state, service, discount, final_price, order_type, coupon=None):
+    quoted_price = state.get("quoted_final_price")
+    if quoted_price is None or int(quoted_price) == int(final_price):
+        return False
+
+    # The confirmed amount must remain the amount the customer saw. Clear any
+    # wallet in-flight marker and require a fresh click for the new amount.
+    state.pop("wallet_processing", None)
+    state["discount"] = int(discount or 0)
+    state["coupon"] = coupon
+    state["quoted_final_price"] = int(final_price)
+    user_states[user_id] = state
+    await query.message.reply_text(
+        order_text(
+            service, state.get("username"), discount, final_price,
+            order_type, coupon=coupon
+        ),
+        reply_markup=_order_confirmation_markup(state)
+    )
+    await query.answer(
+        "مبلغ یا تخفیف سفارش تغییر کرده است؛ لطفاً مبلغ جدید را دوباره تأیید کنید.",
+        show_alert=True
+    )
+    return True
+
 
 async def _finish_wallet_order(client, query, user_id, state, order_type, config):
     if state.get("wallet_processing"):
@@ -239,32 +274,15 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
     if coupon:
         coupon_obj = get_coupon(coupon)
         if not coupon_obj:
-            # Never silently charge a higher wallet price than the one the
-            # customer confirmed. Re-quote and require a fresh confirmation.
-            partner_discount = 15 if is_partner(user_id) else 0
-            _, previous_quote = calc(service["price"], discount)
-            _, refreshed_quote = calc(service["price"], partner_discount)
             coupon = None
-            if refreshed_quote != previous_quote:
-                state["coupon"] = None
-                state["discount"] = partner_discount
-                user_states[user_id] = state
-                await query.message.reply_text(
-                    order_text(
-                        service, state.get("username"), partner_discount,
-                        refreshed_quote, order_type, coupon=None
-                    ),
-                    reply_markup=confirm_order_keyboard()
-                )
-                await query.answer(
-                    "کد تخفیف منقضی یا غیرفعال شده است؛ مبلغ جدید را دوباره تأیید کنید.",
-                    show_alert=True
-                )
-                return
-            discount = partner_discount
+            discount = 15 if is_partner(user_id) else 0
         else:
             discount = max(discount, int(coupon_obj["percent"]))
     _, final_price = calc(service["price"], discount)
+    if await _reconfirm_if_price_changed(
+        query, user_id, state, service, discount, final_price, order_type, coupon
+    ):
+        return
     try:
         order_id = create_wallet_order(
             user_id=user_id, service_id=service.get("id"),
@@ -1079,6 +1097,7 @@ def register(app, config):
 
                 discount = new_state.get("discount", 0)
                 _, final_price = calc(service["price"], discount)
+                new_state["quoted_final_price"] = int(final_price)
 
                 user_states[user_id] = new_state
 
@@ -1269,6 +1288,8 @@ def register(app, config):
             if state.get("order_type") == "renew":
                 discount = int(state.get("discount", 0))
                 _, final_price = calc(total, discount)
+                state["quoted_final_price"] = int(final_price)
+                user_states[user_id] = state
                 await message.reply_text(order_text(service, state.get("username"), discount, final_price, "renew", coupon=state.get("coupon")), reply_markup=confirm_order_keyboard())
             else:
                 await message.reply_text(
@@ -1533,6 +1554,8 @@ def register(app, config):
                 service["price"],
                 discount
             )
+            state["quoted_final_price"] = int(final_price)
+            user_states[user_id] = state
 
             await message.reply_text(
                 order_text(
@@ -1678,14 +1701,14 @@ def register(app, config):
             if not coupon_obj:
                 discount = 15 if is_partner(user_id) else 0
                 coupon = None
-
             else:
                 discount = max(discount, int(coupon_obj["percent"]))
 
-                _, final_price = calc(
-                    service["price"],
-                    discount
-                )
+        _, final_price = calc(service["price"], discount)
+        if await _reconfirm_if_price_changed(
+            query, user_id, state, service, discount, final_price, order_type, coupon
+        ):
+            return
 
         order_id = None
         try:
@@ -2234,6 +2257,7 @@ def register(app, config):
                 "service_name": service["name"],
                 "total_price": service["price"],
             })
+        state["quoted_final_price"] = calc(service["price"], partner_discount)[1]
         user_states[query.from_user.id] = state
 
         await query.message.reply_text(
@@ -2327,6 +2351,10 @@ def register(app, config):
 
         discount = 15 if is_partner(user_id) else 0
         _, renew_price = calc(service["price"], discount)
+        if await _reconfirm_if_price_changed(
+            query, user_id, state, service, discount, renew_price, "renew", coupon=None
+        ):
+            return
         try:
             order_id = create_order(
                 user_id=user_id,
