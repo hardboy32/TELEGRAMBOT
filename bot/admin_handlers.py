@@ -3444,9 +3444,11 @@ def register(app, config):
         uid = sub["user_id"] if sub else 0
 
         if sub:
-            delete_subscription(sub_id)
+            # Keep order linkage and financial history; hide it from the
+            # customer-facing list just like the customer's own hide action.
+            delete_subscription(sub_id, user_id=uid)
 
-        await query.answer("حذف شد.")
+        await query.answer("از فهرست Hermes پنهان شد.")
         if uid:
             query.data = f"admin_usubs_{uid}"
             await admin_user_subs(client, query)
