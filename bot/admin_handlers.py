@@ -1966,13 +1966,15 @@ def register(app, config):
         # All provisioning must go through AliHapp; no legacy manual fallback.
         alihapp = AliHappClient()
         if alihapp.configured:
+            api_mutation_started = False
             try:
                 service = get_service(order.get("service_id")) if order.get("service_id") else None
                 volume_gb = int(order.get("volume_gb") or (service or {}).get("volume_gb") or 0)
                 username = str(order.get("username") or "").strip()
                 if volume_gb <= 0 or not username:
-                    raise AliHappError("حجم سرویس یا نام کاربری سفارش معتبر نیست.")
+                    raise ValueError("حجم سرویس یا نام کاربری سفارش معتبر نیست.")
 
+                api_mutation_started = True
                 if str(order.get("order_type") or "buy").lower() == "renew":
                     api_user, subscription_url = await alihapp.renew_user(
                         username=username,
@@ -2028,63 +2030,73 @@ def register(app, config):
                 )
                 await query.answer("سرویس با موفقیت ساخته شد.")
                 return
-            except AliHappError as exc:
-                refunded = False
-                if _is_definite_api_rejection(exc) and not get_subscription_by_order(order_id):
-                    refunded = refund_wallet_order(
-                        order_id, "اعتبار سفارش کارت‌به‌کارت ناموفق به کیف پول منتقل شد"
-                    )
-                    if refunded:
-                        try:
-                            await client.send_message(
-                                order["user_id"],
-                                "❌ فعال‌سازی سفارش انجام نشد. مبلغ پرداختی به کیف پول شما اضافه شد.\n"
-                                f"🧾 سفارش: #{order_id}\n"
-                                f"💰 موجودی فعلی کیف پول: {format_price(get_wallet_balance(order['user_id']))} تومان"
-                            )
-                        except Exception as notify_error:
-                            print(f"Order refund notification failed #{order_id}: {notify_error}")
-                if refunded:
-                    await query.message.reply_text(
-                        f"❌ فعال‌سازی سفارش #{order_id} انجام نشد و مبلغ آن به کیف پول مشتری برگشت داده شد.\n"
-                        f"جزئیات داخلی: <code>{html.escape(str(exc)[:900])}</code>",
-                        parse_mode=enums.ParseMode.HTML,
-                    )
-                else:
-                    await query.message.reply_text(
-                        f"⚠️ فعال‌سازی سفارش #{order_id} انجام نشد یا نتیجه آن قطعی نیست. "
-                        "تا بررسی نهایی، سفارش را دوباره اجرا نکنید.\n"
-                        f"جزئیات داخلی: <code>{html.escape(str(exc)[:900])}</code>",
-                        parse_mode=enums.ParseMode.HTML,
-                    )
+            except Exception as exc:
+                print(f"AliHapp provisioning error for order #{order_id}: {exc}")
+                # Before sending a mutation to the provider, failure is certain.
+                # After sending it, refund only an explicit 4xx rejection and
+                # only after confirming that no local subscription was saved.
+                safe_to_refund = (
+                    not api_mutation_started or _is_definite_api_rejection(exc)
+                )
+                has_local_subscription = True
+                if safe_to_refund and api_mutation_started:
                     try:
+                        has_local_subscription = bool(get_subscription_by_order(order_id))
+                    except Exception as check_error:
+                        print(f"Card refund safety check failed #{order_id}: {check_error}")
+
+                refunded = False
+                if safe_to_refund and not has_local_subscription:
+                    try:
+                        refunded = refund_wallet_order(
+                            order_id,
+                            "اعتبار سفارش کارت‌به‌کارت ناموفق به کیف پول منتقل شد"
+                        )
+                    except Exception as refund_error:
+                        print(f"Card order refund database error #{order_id}: {refund_error}")
+
+                try:
+                    if refunded:
                         await client.send_message(
                             order["user_id"],
-                            "⚠️ در حال حاضر امکان تأیید نهایی سفارش وجود ندارد. "
+                            "❌ فعال‌سازی سفارش انجام نشد. مبلغ پرداختی به کیف پول شما اضافه شد.\n"
+                            f"🧾 سفارش: #{order_id}\n"
+                            f"💰 موجودی فعلی کیف پول: {format_price(get_wallet_balance(order['user_id']))} تومان"
+                        )
+                    else:
+                        await client.send_message(
+                            order["user_id"],
+                            "⚠️ نتیجه فعال‌سازی سفارش هنوز قطعی نیست. برای جلوگیری از ساخت یا پرداخت تکراری، "
                             "لطفاً سفارش دیگری ثبت نکنید؛ پشتیبانی وضعیت پرداخت و سرویس را بررسی می‌کند.\n"
                             f"🧾 سفارش: #{order_id}"
                         )
-                    except Exception as notify_error:
-                        print(f"Order status notification failed #{order_id}: {notify_error}")
-                await query.answer("وضعیت سفارش بررسی شد.", show_alert=True)
-                return
-            except Exception as exc:
-                print(f"AliHapp provisioning error for order #{order_id}: {exc}")
-                await query.message.reply_text(
-                    "❌ هنگام فعال‌سازی سرویس خطای غیرمنتظره رخ داد. "
-                    "قبل از تلاش دوباره، وجود نام کاربری را در پنل بررسی کنید."
-                )
+                except Exception as notify_error:
+                    print(f"Card order customer notification failed #{order_id}: {notify_error}")
+
                 try:
-                    await client.send_message(
-                        order["user_id"],
-                        "⚠️ پرداخت سفارش شما ثبت شده، اما نتیجه فعال‌سازی سرویس هنوز مشخص نیست. "
-                        "برای جلوگیری از پرداخت یا ساخت تکراری، سفارش دیگری ثبت نکنید؛ "
-                        "پشتیبانی وضعیت سرویس و مبلغ پرداختی را بررسی می‌کند.\n"
-                        f"🧾 سفارش: #{order_id}"
+                    if refunded:
+                        await query.message.reply_text(
+                            f"❌ فعال‌سازی سفارش #{order_id} انجام نشد؛ مبلغ به کیف پول مشتری برگشت داده شد.\n"
+                            f"جزئیات داخلی: <code>{html.escape(str(exc)[:900])}</code>",
+                            parse_mode=enums.ParseMode.HTML,
+                        )
+                    else:
+                        await query.message.reply_text(
+                            f"⚠️ نتیجه فعال‌سازی سفارش #{order_id} هنوز قطعی نیست. "
+                            "تا بررسی نهایی، سفارش را دوباره اجرا نکنید.\n"
+                            f"جزئیات داخلی: <code>{html.escape(str(exc)[:900])}</code>",
+                            parse_mode=enums.ParseMode.HTML,
+                        )
+                except Exception as notify_error:
+                    print(f"Card order admin notification failed #{order_id}: {notify_error}")
+                try:
+                    await query.answer(
+                        "مبلغ به کیف پول برگشت داده شد." if refunded
+                        else "وضعیت سفارش نیاز به بررسی دارد.",
+                        show_alert=True
                     )
                 except Exception as notify_error:
-                    print(f"Order status notification error for #{order_id}: {notify_error}")
-                await query.answer("خطای ساخت سرویس؛ بررسی لازم است.", show_alert=True)
+                    print(f"Card order callback notification failed #{order_id}: {notify_error}")
                 return
 
         await query.answer(
