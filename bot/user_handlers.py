@@ -1181,7 +1181,7 @@ def register(app, config):
             if state.get("order_type") == "renew":
                 discount = int(state.get("discount", 0))
                 _, final_price = calc(total, discount)
-                await message.reply_text(order_text(service, state.get("username"), discount, final_price, "renew", balance=get_available_customer_balance(user_id)), reply_markup=confirm_order_keyboard())
+                await message.reply_text(order_text(service, state.get("username"), discount, final_price, "renew", coupon=state.get("coupon")), reply_markup=confirm_order_keyboard())
             else:
                 await message.reply_text(
                     f"📦 حجم انتخابی: {volume_gb}GB\n💰 قیمت هر گیگ: {format_price(unit_price)} تومان\n💵 مبلغ کل: {format_price(total)} تومان\n\n👤 حالا نام کاربری دلخواه خود را ارسال کنید (بدون @):",
@@ -1452,6 +1452,7 @@ def register(app, config):
                     username,
                     discount,
                     final_price,
+                    coupon=state.get("coupon")
                 ),
                 reply_markup=confirm_order_keyboard()
             )
