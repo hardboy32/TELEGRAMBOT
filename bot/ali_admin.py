@@ -506,14 +506,13 @@ def register(app, config):
                 await api.add_user_volume(username, amount)
                 clear_subscription_alerts_by_username(username)
                 result = f"{amount} گیگابایت به سقف فعلی اضافه شد."
-            elif step in ("limit", "days"):
+            elif step == "limit":
+                await api.update_user(username, volume_gb=amount)
+                clear_subscription_alerts_by_username(username)
+                result = f"سقف کل سرویس روی {amount} گیگابایت تنظیم شد."
+            elif step == "days":
                 current = extract_user_data(await api.get_user(username))
-                if step == "limit":
-                    await api.update_user(username, volume_gb=amount)
-                    clear_subscription_alerts_by_username(username)
-                    result = f"سقف کل سرویس روی {amount} گیگابایت تنظیم شد."
-                else:
-                    raw_expire = current.get("expire")
+                raw_expire = current.get("expire")
                 if isinstance(raw_expire, (int, float)) and raw_expire > 0:
                     base = datetime.fromtimestamp(raw_expire, tz=timezone.utc)
                 elif isinstance(raw_expire, str) and raw_expire.isdigit() and int(raw_expire) > 0:
@@ -525,10 +524,10 @@ def register(app, config):
                         base = datetime.now(timezone.utc)
                 else:
                     base = datetime.now(timezone.utc)
-                    new_expire = int((max(base, datetime.now(timezone.utc)) + timedelta(days=amount)).timestamp())
-                    await api.update_user(username, expire=new_expire)
-                    clear_subscription_alerts_by_username(username)
-                    result = f"{amount} روز به مهلت سرویس اضافه شد."
+                new_expire = int((max(base, datetime.now(timezone.utc)) + timedelta(days=amount)).timestamp())
+                await api.update_user(username, expire=new_expire)
+                clear_subscription_alerts_by_username(username)
+                result = f"{amount} روز به مهلت سرویس اضافه شد."
             else:
                 raise ValueError("عملیات ناشناخته است.")
             states.pop(user_id, None)
