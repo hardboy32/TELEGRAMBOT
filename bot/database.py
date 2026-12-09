@@ -55,6 +55,15 @@ def init_db():
             low_volume_warned INTEGER DEFAULT 0
         )
     """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS broadcast_chats (
+            chat_id INTEGER PRIMARY KEY,
+            chat_type TEXT,
+            title TEXT,
+            first_seen_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            last_seen_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
 
     cur.execute("""
         CREATE TABLE IF NOT EXISTS services (
@@ -382,6 +391,33 @@ def get_user(user_id):
 
     return dict(row) if row else None
 
+
+def remember_chat(chat_id, chat_type=None, title=None):
+    """Remember a chat that has sent an update to this bot."""
+    conn = get_connection()
+    conn.execute("""
+        INSERT INTO broadcast_chats (chat_id, chat_type, title)
+        VALUES (?, ?, ?)
+        ON CONFLICT(chat_id) DO UPDATE SET
+            chat_type = COALESCE(excluded.chat_type, broadcast_chats.chat_type),
+            title = COALESCE(excluded.title, broadcast_chats.title),
+            last_seen_at = CURRENT_TIMESTAMP
+    """, (int(chat_id), str(chat_type) if chat_type else None, title))
+    conn.commit()
+    conn.close()
+
+
+def get_all_broadcast_chat_ids():
+    """Return unique users and observed group/channel chat IDs."""
+    conn = get_connection()
+    rows = conn.execute("""
+        SELECT id AS chat_id FROM users
+        UNION
+        SELECT chat_id FROM broadcast_chats
+        ORDER BY chat_id
+    """).fetchall()
+    conn.close()
+    return [int(row["chat_id"]) for row in rows]
 
 def get_all_user_ids():
     conn = get_connection()
