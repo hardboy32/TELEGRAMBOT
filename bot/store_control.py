@@ -42,6 +42,22 @@ def _save(config):
         return False
 
 
+def _toggle_setting(config, key):
+    """Change one store switch only when its new value was saved successfully."""
+    existed = key in config
+    previous = config.get(key, True)
+    config[key] = not bool(previous)
+    if _save(config):
+        return True
+
+    # Keep runtime behaviour aligned with the persisted configuration.
+    if existed:
+        config[key] = previous
+    else:
+        config.pop(key, None)
+    return False
+
+
 def _control_keyboard(config):
     purchase = _is_purchase_open(config)
     renew = _is_renew_open(config)
@@ -248,15 +264,14 @@ def register(app, config):
             )
             return
 
+        if not _toggle_setting(config, "purchase_open"):
+            await query.answer(
+                "ذخیره تغییر انجام نشد؛ وضعیت قبلی حفظ شد.",
+                show_alert=True
+            )
+            return
+
         await query.answer()
-
-        current = _is_purchase_open(
-            config
-        )
-
-        config["purchase_open"] = not current
-
-        _save(config)
 
         await query.message.edit_text(
             _control_text(config),
@@ -288,15 +303,14 @@ def register(app, config):
             )
             return
 
+        if not _toggle_setting(config, "renew_open"):
+            await query.answer(
+                "ذخیره تغییر انجام نشد؛ وضعیت قبلی حفظ شد.",
+                show_alert=True
+            )
+            return
+
         await query.answer()
-
-        current = _is_renew_open(
-            config
-        )
-
-        config["renew_open"] = not current
-
-        _save(config)
 
         await query.message.edit_text(
             _control_text(config),
