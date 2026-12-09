@@ -2078,12 +2078,10 @@ def create_invoice(user_id, title, base_amount, description="", service_id=None,
             conn.close()
             raise ValueError("برای این حساب یک پرداخت در انتظار وجود دارد؛ ابتدا همان پرداخت را تکمیل یا لغو کنید.")
 
-    row = cur.execute(
-        "SELECT COALESCE(SUM(amount), 0) AS balance FROM customer_ledger WHERE user_id = ?",
-        (user_id,)
-    ).fetchone()
-    balance = int(row["balance"] or 0)
-    total = max(0, base_amount + balance)
+    # New invoices use their own amount only; the retired customer ledger
+    # is not applied to new invoices or wallet-based payments.
+    balance = 0
+    total = base_amount
     invoice_type = "payment" if approval_required else "notice"
     invoice_status = "pending" if approval_required else "notice"
     cur.execute("""
