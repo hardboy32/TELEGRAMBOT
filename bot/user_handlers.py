@@ -551,7 +551,7 @@ def register(app, config):
 
             await message.reply_text(
                 "🛒 سرویس موردنظر را انتخاب کنید:\n\n"
-                f"{_customer_balance_text(user_id)}",
+
                 reply_markup=services_reply_keyboard(services, include_custom=True)
             )
 
@@ -1028,7 +1028,7 @@ def register(app, config):
                 f"📦 سرویس: {service['name']}\n"
                 f"💾 حجم: {service['volume_gb']}GB\n"
                 f"💰 قیمت: {format_price(calc(service['price'], new_state.get('discount', 0))[1])} تومان" + ("\n🤝 تخفیف همکار: ۱۵٪" if new_state.get("discount") else "") + "\n"
-                f"{_customer_balance_text(user_id)}\n\n"
+
                 "👤 حالا نام کاربری دلخواه خود را ارسال کنید:\n"
                 "(بدون @ — یا «❌ لغو سفارش»)",
                 reply_markup=payment_reply_keyboard(
@@ -1517,7 +1517,7 @@ def register(app, config):
             f"📦 سرویس انتخاب شد: {service['name']}\n"
             f"💾 حجم: {service['volume_gb']}GB\n"
             f"💰 قیمت: {format_price(calc(service['price'], partner_discount)[1])} تومان" + ("\n🤝 تخفیف همکار: ۱۵٪" if partner_discount else "") + "\n"
-            f"{_customer_balance_text(user_id)}\n\n"
+
             "👤 حالا نام کاربری دلخواه خود را ارسال کنید:"
         )
 
