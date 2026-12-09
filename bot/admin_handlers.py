@@ -64,9 +64,6 @@ from bot.database import (
     add_tutorial,
     toggle_tutorial,
     delete_tutorial,
-    get_customer_balance,
-    add_customer_ledger_entry,
-    get_customer_ledger,
     create_invoice,
     get_invoice,
     get_user_invoices,
@@ -485,18 +482,8 @@ def user_detail_keyboard(user_id):
             ],
             [
                 InlineKeyboardButton(
-                    "📄 ارسال اطلاعیه مانده حساب",
-                    callback_data=f"admin_invoice_notice_{user_id}"
-                )
-            ],
-            [
-                InlineKeyboardButton(
                     "💰 کیف پول",
                     callback_data=f"admin_wallet_{user_id}"
-                ),
-                InlineKeyboardButton(
-                    "📒 حساب بدهی/طلب",
-                    callback_data=f"admin_ledger_{user_id}"
                 )
             ],
             [
@@ -1022,32 +1009,6 @@ def register(app, config):
                     )
                 except Exception:
                     pass
-            raise StopPropagation
-
-        if state and state.get("step") == "ledger_amount":
-            try:
-                amount = int(text.replace(",", "").replace("٬", ""))
-                if amount == 0:
-                    raise ValueError
-            except ValueError:
-                await message.reply_text("مبلغ را به عدد صحیح و غیرصفر وارد کنید.")
-                raise StopPropagation
-            state["amount"] = amount * int(state.get("sign", 1))
-            state["step"] = "ledger_description"
-            await message.reply_text("شرح این تغییر حساب را وارد کنید:")
-            raise StopPropagation
-
-        if state and state.get("step") == "ledger_description":
-            add_customer_ledger_entry(
-                state["target_id"], state["amount"], text, created_by=user_id
-            )
-            target_id = state["target_id"]
-            admin_states.pop(user_id, None)
-            balance = get_customer_balance(target_id)
-            label = "بدهکار" if balance > 0 else ("بستانکار" if balance < 0 else "تسویه")
-            await message.reply_text(
-                f"✅ گردش حساب ثبت شد.\nمانده فعلی: {format_price(abs(balance))} تومان ({label})"
-            )
             raise StopPropagation
 
         if state and state.get("step") == "invoice_title":
@@ -2508,38 +2469,6 @@ def register(app, config):
 
 
 
-    @app.on_callback_query(filters.regex(r"^admin_ledger_\d+$"))
-    async def admin_customer_ledger(client, query):
-        if not admin(query.from_user.id, config):
-            return
-        target_id = int(query.data.split("_")[-1])
-        balance = get_customer_balance(target_id)
-        entries = get_customer_ledger(target_id, 10)
-        label = "بدهکار" if balance > 0 else ("بستانکار" if balance < 0 else "تسویه")
-        body = f"💰 حساب مشتری <code>{target_id}</code>\nمانده: {format_price(abs(balance))} تومان ({label})\n\n"
-        for item in entries:
-            sign = "+" if item["amount"] > 0 else "−"
-            body += f"{sign}{format_price(abs(item['amount']))} | {item['description']} | {item['created_at']}\n"
-        await query.message.edit_text(body, reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("➕ ثبت بدهی", callback_data=f"admin_ledger_add_{target_id}_debt"),
-             InlineKeyboardButton("➖ ثبت طلب/اعتبار", callback_data=f"admin_ledger_add_{target_id}_credit")],
-            [InlineKeyboardButton("⬅️ بازگشت", callback_data=f"admin_user_{target_id}")]
-        ]), parse_mode=enums.ParseMode.HTML)
-        await query.answer()
-
-    @app.on_callback_query(filters.regex(r"^admin_ledger_add_\d+_(debt|credit)$"))
-    async def admin_customer_ledger_add(client, query):
-        if not admin(query.from_user.id, config):
-            return
-        parts = query.data.split("_")
-        target_id, kind = int(parts[3]), parts[4]
-        admin_states[query.from_user.id] = {
-            "step": "ledger_amount", "target_id": target_id,
-            "sign": -1 if kind == "credit" else 1
-        }
-        await query.message.reply_text("مبلغ را به تومان وارد کنید:")
-        await query.answer()
-
     @app.on_callback_query(filters.regex(r"^admin_invoice_\d+$"))
     async def admin_invoice_start(client, query):
         if not admin(query.from_user.id, config):
@@ -2552,36 +2481,6 @@ def register(app, config):
         )] for s in services]
         rows.append([InlineKeyboardButton("✍️ مبلغ دلخواه", callback_data=f"admin_invoice_custom_{target_id}")])
         await query.message.reply_text("سرویس را انتخاب کنید یا فاکتور با مبلغ دلخواه بسازید:", reply_markup=InlineKeyboardMarkup(rows))
-        await query.answer()
-
-    @app.on_callback_query(filters.regex(r"^admin_invoice_notice_\d+$"))
-    async def admin_invoice_notice(client, query):
-        if not admin(query.from_user.id, config):
-            await query.answer("دسترسی ندارید.", show_alert=True)
-            return
-        target_id = int(query.data.split("_")[-1])
-        current_balance = get_customer_balance(target_id)
-        if current_balance > 0:
-            balance_text = f"{format_price(current_balance)} تومان بدهکار"
-        elif current_balance < 0:
-            balance_text = f"{format_price(abs(current_balance))} تومان بستانکار"
-        else:
-            balance_text = "حساب تسویه است"
-        admin_states[query.from_user.id] = {
-            "step": "invoice_delivery",
-            "target_id": target_id,
-            "title": "اطلاعیه مانده حساب",
-            "amount": 0,
-            "description": f"مانده فعلی حساب شما: {balance_text}",
-            "approval_required": False
-        }
-        await query.message.reply_text(
-            f"مانده فعلی مشتری: {balance_text}\nروش ارسال اطلاعیه را انتخاب کنید:",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("📨 ارسال مستقیم برای مشتری", callback_data="admin_invoice_delivery_direct")],
-                [InlineKeyboardButton("📋 ساخت پیام برای فوروارد دستی", callback_data="admin_invoice_delivery_manual")]
-            ])
-        )
         await query.answer()
 
     @app.on_callback_query(filters.regex(r"^admin_invoice_svc_\d+_\d+$"))
@@ -2656,14 +2555,6 @@ def register(app, config):
         invoice = get_invoice(invoice_id)
         admin_states.pop(query.from_user.id, None)
 
-        balance = int(invoice.get("balance_before") or 0)
-        if balance > 0:
-            balance_text = f"{format_price(balance)} تومان بدهی قبلی"
-        elif balance < 0:
-            balance_text = f"{format_price(abs(balance))} تومان اعتبار قبلی"
-        else:
-            balance_text = "حساب قبلی تسویه بوده است"
-
         if approval_required:
             body = (
                 "🧾 فاکتور پرداختی\n"
@@ -2673,7 +2564,6 @@ def register(app, config):
                 + (f"توضیحات: {description}\n" if description else "")
                 + "━━━━━━━━━━━━━━━━━━\n"
                 + f"مبلغ سرویس: {format_price(invoice['base_amount'])} تومان\n"
-                + f"وضعیت حساب قبلی: {balance_text}\n"
                 + f"💰 مبلغ قابل پرداخت: {format_price(invoice['total_amount'])} تومان\n"
                 + "━━━━━━━━━━━━━━━━━━\n"
                 + f"💳 شماره کارت: {config.get('payment_card', 'YOUR_CARD')}\n"
@@ -2693,7 +2583,7 @@ def register(app, config):
                 + (f"توضیحات: {description}\n" if description else "")
                 + "━━━━━━━━━━━━━━━━━━\n"
                 + (f"مبلغ پایه: {format_price(invoice['base_amount'])} تومان\n" if invoice["base_amount"] else "")
-                + f"وضعیت مانده حساب: {balance_text}\n"
+
                 + f"جمع مورد اطلاع: {format_price(invoice['total_amount'])} تومان\n"
                 + "━━━━━━━━━━━━━━━━━━\n"
                 + "این پیام صرفاً جهت اطلاع از وضعیت حساب شما ارسال شده است.\n"
