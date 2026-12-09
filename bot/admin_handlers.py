@@ -574,6 +574,26 @@ def buttons_keyboard(config):
 
 def register(app, config):
 
+    # Cancel an unfinished admin text-input workflow when the admin chooses
+    # a customer-facing menu button. Let the normal user handler process it.
+    @app.on_message(
+        filters.private & filters.text,
+        group=-20
+    )
+    async def cancel_admin_input_on_customer_navigation(client, message):
+        user_id = message.from_user.id
+        if not admin(user_id, config):
+            return
+        navigation_labels = {
+            "🛒 خرید سرویس", "🔄 تمدید", "💰 کیف پول",
+            "📦 اشتراک‌های من", "📊 وضعیت اشتراک", "👥 دعوت دوستان",
+            "🎟️ کد تخفیف", "📜 تاریخچه سفارش‌ها", "👤 حساب من",
+            "☎️ پشتیبانی", "📚 آموزش", "🎁 تست رایگان", "🎉 جشنواره",
+            "🏠 منوی اصلی", "⬅️ بازگشت", "🏠 منوی کاربر",
+        }
+        if (message.text or "").strip() in navigation_labels:
+            admin_states.pop(user_id, None)
+
     # =========================================================
     # /start برای ادمین
     # =========================================================
