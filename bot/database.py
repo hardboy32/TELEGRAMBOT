@@ -1858,16 +1858,12 @@ def create_wallet_order(user_id, service_id, service_name, order_type, username,
             if cur.rowcount != 1:
                 raise ValueError("ظرفیت استفاده از کد تخفیف تمام شده است.")
 
-        ledger_row = cur.execute(
-            "SELECT COALESCE(SUM(amount), 0) AS balance FROM customer_ledger WHERE user_id = ?",
-            (user_id,)
-        ).fetchone()
-        reserved_row = cur.execute(
-            "SELECT COALESCE(SUM(balance_before), 0) AS reserved FROM orders WHERE user_id = ? AND status = 'pending'",
-            (user_id,)
-        ).fetchone()
-        balance_before = int(ledger_row["balance"] or 0) - int(reserved_row["reserved"] or 0)
-        due = max(0, int(final_price) + balance_before)
+        # The old customer-ledger system is retired. Wallet purchases must
+        # debit only the displayed, discounted order price.
+        balance_before = 0
+        due = int(final_price)
+        if due < 0:
+            raise ValueError("مبلغ سفارش معتبر نیست.")
         wallet_row = cur.execute(
             "SELECT COALESCE(SUM(amount), 0) AS balance FROM wallet_transactions WHERE user_id = ?",
             (user_id,)
@@ -1895,23 +1891,6 @@ def create_wallet_order(user_id, service_id, service_name, order_type, username,
                 (user_id, amount, transaction_type, description, reference_type, reference_id, created_at)
                 VALUES (?, ?, 'debit', ?, 'order', ?, ?)
             """, (user_id, -due, f"پرداخت سفارش #{order_id} از کیف پول", order_id, now()))
-
-        current_row = cur.execute(
-            "SELECT COALESCE(SUM(amount), 0) AS balance FROM customer_ledger WHERE user_id = ?",
-            (user_id,)
-        ).fetchone()
-        current_balance = int(current_row["balance"] or 0)
-        if balance_before > 0 and current_balance > 0:
-            settlement = -min(balance_before, current_balance)
-        elif balance_before < 0 and current_balance < 0:
-            settlement = min(-balance_before, -current_balance, int(final_price))
-        else:
-            settlement = 0
-        if settlement:
-            cur.execute("""
-                INSERT INTO customer_ledger (user_id, amount, description, created_at)
-                VALUES (?, ?, ?, ?)
-            """, (user_id, settlement, f"تسویه مانده حساب در سفارش کیف پول #{order_id}", now()))
 
         conn.commit()
         return order_id

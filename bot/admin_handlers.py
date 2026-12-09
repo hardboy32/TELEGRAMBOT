@@ -93,6 +93,14 @@ def _is_definite_api_rejection(exc):
     return any(f"({status})" in message for status in (400, 401, 403, 404, 422))
 
 
+def _order_status_label(status):
+    return {
+        "pending": "در انتظار بررسی ⏳",
+        "approved": "تأیید پرداخت‌شده ✅",
+        "rejected": "رد شده ❌",
+        "completed": "تکمیل‌شده ✅",
+    }.get(str(status or "").lower(), "نامشخص")
+
 
 
 def admin_reply_menu():
@@ -892,7 +900,7 @@ def register(app, config):
                     user_id,
                     zip_path,
                     caption=(
-                        "💾 بکاپ کامل کافه هرمس\n\n"
+                        "💾 بکاپ کامل Hermes VPN\n\n"
                         "حتماً در Saved Messages ذخیره کنید."
                     )
                 )
@@ -1037,7 +1045,7 @@ def register(app, config):
                 "نوع فاکتور را انتخاب کنید:",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("💳 فاکتور پرداختی (ارسال رسید و تأیید ادمین)", callback_data="admin_invoice_mode_1")],
-                    [InlineKeyboardButton("📄 اطلاع‌رسانی بدهی (فقط جهت اطلاع، بدون نیاز به اقدام)", callback_data="admin_invoice_mode_0")]
+                    [InlineKeyboardButton("📄 اطلاع‌رسانی حساب (فقط جهت اطلاع، بدون نیاز به اقدام)", callback_data="admin_invoice_mode_0")]
                 ])
             )
             raise StopPropagation
@@ -1682,17 +1690,24 @@ def register(app, config):
             f"{request_title}\n\n"
             f"📌 نوع درخواست: {request_type}\n"
             f"🆔 شماره: #{order['id']}\n"
-            f"👤 شناسه کاربر: {order['user_id']}\n"
-            f"📦 سرویس: {order['service_name']}\n"
-            f"👤 نام کاربری: <code>{order['username']}</code>\n"
-            f"💰 قیمت اصلی: "
-            f"{format_price(order['original_price'])} تومان\n"
-            f"🎟️ تخفیف: {order['discount_percent']}%\n"
-            f"💵 مبلغ نهایی: "
-            f"{format_price(order['final_price'])} تومان\n"
-            f"🔵 وضعیت: {order['status']}\n"
+            f"👤 شناسه کاربر: <a href=\"tg://user?id={int(order['user_id'])}\">{int(order['user_id'])}</a>\n"
+            f"📦 سرویس: {html.escape(str(order.get('service_name') or '—'))}\n"
+            f"👤 نام کاربری: <code>{html.escape(str(order.get('username') or '—'))}</code>\n"
+        )
+        coupon_code = str(order.get("coupon") or "").strip()
+        if coupon_code:
+            text += (
+                f"💰 قیمت اصلی: {format_price(order['original_price'])} تومان\n"
+                f"🎟️ کد تخفیف: <code>{html.escape(coupon_code)}</code>\n"
+                f"📉 میزان تخفیف: {int(order.get('discount_percent') or 0)}٪\n"
+                f"💵 مبلغ پس از تخفیف: {format_price(order['final_price'])} تومان\n"
+            )
+        else:
+            text += f"💰 مبلغ قابل پرداخت: {format_price(order['final_price'])} تومان\n"
+        text += (
+            f"🔵 وضعیت: {_order_status_label(order.get('status'))}\n"
             f"🧾 رسید: {'ثبت شده' if str(order.get('receipt_file_id') or '').strip() else 'هنوز ارسال نشده'}\n"
-            f"📅 تاریخ: {order['created_at']}"
+            f"📅 تاریخ: {format_jalali_datetime(order.get('created_at'))}"
         )
 
         await query.message.edit_text(
@@ -1788,7 +1803,7 @@ def register(app, config):
             print(f"Approve notification error: {e}")
 
         await query.message.reply_text(
-            f"✅ پرداخت سفارش #{order_id} تأیید شد. در حال ساخت اکانت در سرویس..."
+            f"✅ پرداخت سفارش #{order_id} تأیید شد. در حال ساخت اکانت VPN..."
         )
         # Provision immediately after payment approval; no second admin click.
         await _provision_approved_order(client, query, order_id)
@@ -1968,7 +1983,7 @@ def register(app, config):
                     subscription_url = extract_subscription_url(api_user)
                 if not subscription_url:
                     raise AliHappError(
-                        "کاربر در سرویس ساخته شد، اما لینک اشتراک در پاسخ API نبود. "
+                        "اکانت ساخته شد، اما لینک اشتراک در پاسخ پنل دریافت نشد. "
                         "برای جلوگیری از ساخت تکراری، این سفارش را دوباره ثبت نکنید؛ اطلاعات کاربر را در پنل بررسی کنید."
                     )
 
@@ -2000,12 +2015,12 @@ def register(app, config):
                     print(f"AliHapp customer notification error for order #{order_id}: {send_error}")
 
                 await query.message.reply_text(
-                    f"✅ سرویس سفارش #{order_id} در سرویس ساخته و ثبت شد.\n"
+                    f"✅ سرویس سفارش #{order_id} در پنل VPN ساخته و ثبت شد.\n"
                     f"🌍 گروه: {html.escape(group_name)}\n"
                     f"💾 حجم: {volume_gb}GB",
                     parse_mode=enums.ParseMode.HTML,
                 )
-                await query.answer("سرویس در سرویس ساخته شد.")
+                await query.answer("سرویس با موفقیت ساخته شد.")
                 return
             except AliHappError as exc:
                 refunded = False
@@ -2050,10 +2065,20 @@ def register(app, config):
             except Exception as exc:
                 print(f"AliHapp provisioning error for order #{order_id}: {exc}")
                 await query.message.reply_text(
-                    "❌ هنگام ساخت سرویس در سرویس خطای غیرمنتظره رخ داد. "
+                    "❌ هنگام فعال‌سازی سرویس خطای غیرمنتظره رخ داد. "
                     "قبل از تلاش دوباره، وجود نام کاربری را در پنل بررسی کنید."
                 )
-                await query.answer("خطای ساخت سرویس", show_alert=True)
+                try:
+                    await client.send_message(
+                        order["user_id"],
+                        "⚠️ پرداخت سفارش شما ثبت شده، اما نتیجه فعال‌سازی سرویس هنوز مشخص نیست. "
+                        "برای جلوگیری از پرداخت یا ساخت تکراری، سفارش دیگری ثبت نکنید؛ "
+                        "پشتیبانی وضعیت سرویس و مبلغ پرداختی را بررسی می‌کند.\n"
+                        f"🧾 سفارش: #{order_id}"
+                    )
+                except Exception as notify_error:
+                    print(f"Order status notification error for #{order_id}: {notify_error}")
+                await query.answer("خطای ساخت سرویس؛ بررسی لازم است.", show_alert=True)
                 return
 
         await query.answer(
@@ -2776,26 +2801,38 @@ def register(app, config):
         uid = order["user_id"]
         text = (
             f"🧾 مدیریت سفارش #{order_id}\n\n"
-            f"👤 کاربر: <code>{uid}</code>\n"
-            f"📦 سرویس: {order['service_name']}\n"
-            f"👤 نام کاربری: <code>{order['username']}</code>\n"
-            f"💰 مبلغ: {format_price(order['final_price'])} تومان\n"
-            f"🎟️ تخفیف: {order['discount_percent']}%\n"
-            f"🔵 وضعیت: {order['status']}\n"
-            f"📅 تاریخ: {order['created_at']}"
+            f"👤 کاربر: <a href=\"tg://user?id={int(uid)}\">{int(uid)}</a>\n"
+            f"📦 سرویس: {html.escape(str(order.get('service_name') or '—'))}\n"
+            f"👤 نام کاربری: <code>{html.escape(str(order.get('username') or '—'))}</code>\n"
+        )
+        coupon_code = str(order.get("coupon") or "").strip()
+        if coupon_code:
+            text += (
+                f"💰 قیمت اصلی: {format_price(order['original_price'])} تومان\n"
+                f"🎟️ کد تخفیف: <code>{html.escape(coupon_code)}</code>\n"
+                f"📉 میزان تخفیف: {int(order.get('discount_percent') or 0)}٪\n"
+                f"💵 مبلغ پس از تخفیف: {format_price(order['final_price'])} تومان\n"
+            )
+        else:
+            text += f"💰 مبلغ قابل پرداخت: {format_price(order['final_price'])} تومان\n"
+        text += (
+            f"🔵 وضعیت: {_order_status_label(order.get('status'))}\n"
+            f"📅 تاریخ: {format_jalali_datetime(order.get('created_at'))}"
         )
 
-        rows = [
-            [
+        rows = []
+        if order.get("status") != "approved":
+            rows.append([
                 InlineKeyboardButton(
-                    "⏳ pending",
+                    "⏳ در انتظار بررسی",
                     callback_data=f"admin_ost_pending_{order_id}"
                 ),
                 InlineKeyboardButton(
-                    "❌ rejected",
+                    "❌ رد شده",
                     callback_data=f"admin_ost_rejected_{order_id}"
                 )
-            ],
+            ])
+        rows.extend([
             [
                 InlineKeyboardButton(
                     "🗑 حذف سفارش",
@@ -2808,7 +2845,7 @@ def register(app, config):
                     callback_data=f"admin_uorders_{uid}"
                 )
             ]
-        ]
+        ])
 
         try:
             await query.message.edit_text(
@@ -4019,7 +4056,7 @@ def register(app, config):
                 query.from_user.id,
                 zip_path,
                 caption=(
-                    "💾 بکاپ کامل کافه هرمس\n\n"
+                    "💾 بکاپ کامل Hermes VPN\n\n"
                     "این فایل شامل دیتابیس کاربران، "
                     "سفارش‌ها، اشتراک‌ها و تنظیمات است.\n\n"
                     "حتماً آن را در Saved Messages "

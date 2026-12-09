@@ -1,7 +1,7 @@
 def welcome(name):
     return (
         f"👋 سلام {name} عزیز!\n\n"
-        "☕️ به ربات کافه هرمس خوش آمدید.\n\n"
+        "🌐 به ربات Hermes VPN خوش آمدید.\n\n"
         "از منوی پایین می‌توانید سرویس موردنظر خود را انتخاب کنید."
     )
 
@@ -51,6 +51,12 @@ def order_text(service, username, discount, final_price, order_type="buy", coupo
             f"🎟️ کد تخفیف: {coupon}\n"
             f"📉 میزان تخفیف: {int(discount)}٪\n"
             f"💵 مبلغ پس از تخفیف: {int(final_price):,} تومان\n"
+        )
+    elif int(discount or 0) > 0:
+        text += (
+            f"💰 قیمت اصلی: {int(service['price']):,} تومان\n"
+            f"🤝 تخفیف همکار: {int(discount)}٪\n"
+            f"💵 مبلغ قابل پرداخت: {int(final_price):,} تومان\n"
         )
     else:
         text += f"💰 مبلغ قابل پرداخت: {int(final_price):,} تومان\n"

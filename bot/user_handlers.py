@@ -73,6 +73,16 @@ from bot.qr import subscription_qr_file
 def _api_user_data(payload):
     return extract_user_data(payload)
 
+
+def _order_status_label(status):
+    return {
+        "pending": "در انتظار بررسی ⏳",
+        "approved": "تأیید پرداخت‌شده ✅",
+        "rejected": "رد شده ❌",
+        "completed": "تکمیل‌شده ✅",
+    }.get(str(status or "").lower(), "نامشخص")
+
+
 def _is_definite_api_rejection(exc):
     # Only explicit client-side rejection responses are safe to refund
     # automatically. Timeouts and server errors may have completed remotely.
@@ -241,14 +251,25 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
     except ValueError as exc:
         state.pop("wallet_processing", None)
         user_states[user_id] = state
+        user_states[user_id] = state
         await query.answer(str(exc), show_alert=True)
+        return
+    except Exception as exc:
+        state.pop("wallet_processing", None)
+        user_states[user_id] = state
+        print(f"Wallet order database error for user {user_id}: {exc}")
+        await query.answer(
+            "ثبت پرداخت با خطا روبه‌رو شد و ساخت سرویس آغاز نشد. موجودی کیف پول را بررسی کنید؛ "
+            "اگر مبلغی کسر شده، پیش از تلاش دوباره با پشتیبانی تماس بگیرید.",
+            show_alert=True
+        )
         return
 
     state["step"] = "wallet_processing"
     user_states[user_id] = state
     await query.answer("پرداخت از کیف پول انجام شد.")
     await query.message.reply_text(
-        f"✅ پرداخت سفارش #{order_id} انجام شد. در حال ساخت سرویس در سرویس..."
+        f"✅ پرداخت سفارش #{order_id} انجام شد. در حال ساخت سرویس..."
     )
     order = get_order(order_id)
     alihapp = AliHappClient()
@@ -705,8 +726,8 @@ def register(app, config):
                     f"🧾 #{order['id']}\n"
                     f"📦 {order['service_name']}\n"
                     f"💰 {format_price(order['final_price'])} تومان\n"
-                    f"🔵 {order['status']}\n"
-                    f"📅 {order['created_at']}\n"
+                    f"🔵 {_order_status_label(order.get('status'))}\n"
+                    f"📅 {format_jalali_datetime(order.get('created_at'))}\n"
                 )
 
             await message.reply_text(
@@ -731,7 +752,7 @@ def register(app, config):
                     sign = "+" if int(item["amount"]) > 0 else "−"
                     lines.append(
                         f"{sign}{format_price(abs(int(item['amount'])))} تومان | "
-                        f"{item['description']} | {item['created_at']}"
+                        f"{item['description']} | {format_jalali_datetime(item.get('created_at'))}"
                     )
             await message.reply_text(
                 "\n".join(lines),
@@ -748,7 +769,7 @@ def register(app, config):
                 "",
                 f"🆔 شناسه: {user_id}",
                 f"👤 نام کاربری: {user.get('username') or 'ندارد'}",
-                f"📅 عضویت: {user.get('joined_at') or '—'}",
+                f"📅 عضویت: {format_jalali_datetime(user.get('joined_at'))}",
             ]
             invoices = get_user_invoices(user_id, 10)
             pending = [x for x in invoices if x.get("status") == "pending"]
@@ -1602,19 +1623,26 @@ def register(app, config):
         order_id = None
         try:
             order_id = create_order(
-            user_id=user_id,
-            service_id=service["id"],
-            service_name=service["name"],
-            order_type=order_type,
-            username=state["username"],
-            original_price=service["price"],
-            discount_percent=discount,
-            final_price=final_price,
-            coupon=coupon,
-            volume_gb=service["volume_gb"]
+                user_id=user_id,
+                service_id=service["id"],
+                service_name=service["name"],
+                order_type=order_type,
+                username=state["username"],
+                original_price=service["price"],
+                discount_percent=discount,
+                final_price=final_price,
+                coupon=coupon,
+                volume_gb=service["volume_gb"]
             )
         except ValueError as e:
             await query.answer(str(e), show_alert=True)
+            return
+        except Exception as exc:
+            print(f"Card order creation failed for user {user_id}: {exc}")
+            await query.answer(
+                "ثبت سفارش با خطا روبه‌رو شد؛ هنوز رسیدی برای این سفارش دریافت نشده است. دوباره تلاش کنید.",
+                show_alert=True
+            )
             return
 
         user_states[user_id] = {
@@ -2231,18 +2259,29 @@ def register(app, config):
 
         discount = 15 if is_partner(user_id) else 0
         _, renew_price = calc(service["price"], discount)
-        order_id = create_order(
-            user_id=user_id,
-            service_id=service["id"],
-            service_name=service["name"],
-            order_type="renew",
-            username=state["username"],
-            original_price=service["price"],
-            discount_percent=discount,
-            final_price=renew_price,
-            coupon=None,
-            volume_gb=state.get("volume_gb") or service.get("volume_gb")
-        )
+        try:
+            order_id = create_order(
+                user_id=user_id,
+                service_id=service["id"],
+                service_name=service["name"],
+                order_type="renew",
+                username=state["username"],
+                original_price=service["price"],
+                discount_percent=discount,
+                final_price=renew_price,
+                coupon=None,
+                volume_gb=state.get("volume_gb") or service.get("volume_gb")
+            )
+        except ValueError as exc:
+            await query.answer(str(exc), show_alert=True)
+            return
+        except Exception as exc:
+            print(f"Card renewal order creation failed for user {user_id}: {exc}")
+            await query.answer(
+                "ثبت درخواست تمدید با خطا روبه‌رو شد؛ هنوز رسیدی برای این سفارش دریافت نشده است. دوباره تلاش کنید.",
+                show_alert=True
+            )
+            return
 
         user_states[user_id] = {
             "step": "waiting_receipt",

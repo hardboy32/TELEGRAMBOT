@@ -8,7 +8,7 @@ from bot import database
 from bot.alihapp import (
     AliHappClient, extract_user_data, extract_subscription_url
 )
-from bot.helpers import append_username_suffix, format_jalali_datetime
+from bot.helpers import append_username_suffix, format_jalali_datetime, calc
 
 
 class JalaliDateTests(unittest.TestCase):
@@ -105,6 +105,47 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertTrue(database.set_receipt(order_id, "card-receipt"))
         self.assertTrue(database.approve_order(order_id))
         self.assertEqual(database.get_wallet_balance(100), 0)
+
+    def test_wallet_order_ignores_legacy_ledger_and_refunds_only_once(self):
+        database.adjust_wallet_balance(100, 3000, "test wallet funding", 9)
+        order_id = database.create_wallet_order(
+            user_id=100, service_id=None, service_name="Wallet test",
+            order_type="buy", username="customer", original_price=2000,
+            discount_percent=0, final_price=2000, volume_gb=10
+        )
+
+        order = database.get_order(order_id)
+        self.assertEqual(order["balance_before"], 0)
+        self.assertEqual(order["expected_total"], 2000)
+        self.assertEqual(database.get_wallet_balance(100), 1000)
+
+        self.assertTrue(database.refund_wallet_order(order_id, "test refund"))
+        self.assertTrue(database.refund_wallet_order(order_id, "duplicate test refund"))
+        self.assertEqual(database.get_wallet_balance(100), 3000)
+
+    def test_card_order_failure_refund_is_credited_to_wallet_only_once(self):
+        order_id = self._order()
+        self.assertTrue(database.set_receipt(order_id, "card-receipt"))
+        self.assertTrue(database.approve_order(order_id))
+
+        self.assertTrue(database.refund_wallet_order(order_id, "test card refund"))
+        self.assertTrue(database.refund_wallet_order(order_id, "duplicate test card refund"))
+        self.assertEqual(database.get_wallet_balance(100), 1000)
+
+    def test_partner_discount_is_saved_in_order_total(self):
+        database.add_partner(100, created_by=9)
+        self.assertTrue(database.is_partner(100))
+        _, final_price = calc(200000, 15)
+        order_id = database.create_order(
+            user_id=100, service_id=None, service_name="Partner package",
+            order_type="buy", username="customer", original_price=200000,
+            discount_percent=15, final_price=final_price, volume_gb=20
+        )
+        order = database.get_order(order_id)
+        self.assertEqual(order["discount_percent"], 15)
+        self.assertEqual(order["final_price"], 170000)
+        self.assertTrue(database.remove_partner(100))
+        self.assertFalse(database.is_partner(100))
 
     def test_multiple_pending_orders_are_independent(self):
         first = self._order()
