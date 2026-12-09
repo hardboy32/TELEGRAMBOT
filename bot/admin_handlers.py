@@ -848,15 +848,15 @@ def register(app, config):
         if text == "🤝 مدیریت همکاران":
             admin_states[user_id] = {"step": "partner_manage"}
             partners = get_partners()
-            partner_lines = "\\n".join(
+            partner_lines = "\n".join(
                 f"• {item['user_id']}" for item in partners
             ) or "هنوز همکاری ثبت نشده است."
             await message.reply_text(
-                "🤝 مدیریت همکاران\\n\\n"
-                f"همکاران فعال:\\n{partner_lines}\\n\\n"
-                "برای افزودن همکار، شناسه عددی تلگرام را ارسال کنید.\\n"
-                "برای حذف، عبارت «حذف» و سپس شناسه را بفرستید.\\n\\n"
-                "مثال افزودن: 123456789\\n"
+                "🤝 مدیریت همکاران\n\n"
+                f"همکاران فعال:\n{partner_lines}\n\n"
+                "برای افزودن همکار، شناسه عددی تلگرام را ارسال کنید.\n"
+                "برای حذف، عبارت «حذف» و سپس شناسه را بفرستید.\n\n"
+                "مثال افزودن: 123456789\n"
                 "مثال حذف: حذف 123456789"
             )
             raise StopPropagation
@@ -2546,10 +2546,10 @@ def register(app, config):
         balance = get_customer_balance(target_id)
         entries = get_customer_ledger(target_id, 10)
         label = "بدهکار" if balance > 0 else ("بستانکار" if balance < 0 else "تسویه")
-        body = f"💰 حساب مشتری <code>{target_id}</code>\\nمانده: {format_price(abs(balance))} تومان ({label})\\n\\n"
+        body = f"💰 حساب مشتری <code>{target_id}</code>\nمانده: {format_price(abs(balance))} تومان ({label})\n\n"
         for item in entries:
             sign = "+" if item["amount"] > 0 else "−"
-            body += f"{sign}{format_price(abs(item['amount']))} | {item['description']} | {item['created_at']}\\n"
+            body += f"{sign}{format_price(abs(item['amount']))} | {item['description']} | {item['created_at']}\n"
         await query.message.edit_text(body, reply_markup=InlineKeyboardMarkup([
             [InlineKeyboardButton("➕ ثبت بدهی", callback_data=f"admin_ledger_add_{target_id}_debt"),
              InlineKeyboardButton("➖ ثبت طلب/اعتبار", callback_data=f"admin_ledger_add_{target_id}_credit")],
