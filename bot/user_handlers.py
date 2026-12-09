@@ -137,7 +137,7 @@ async def _live_subscription_details(sub):
         if user.get('created_at'): lines.append(f"🗓 ایجاد اکانت: {_format_api_expire(user.get('created_at'))}")
         url = user.get('subscription_url') or user.get('subscription_link') or user.get('subscription') or sub.get('subscription_url') or ''
         return '\n'.join(lines), str(url or ''), None
-    except AliHappError as exc: return None, None, str(exc)
+    except AliHappError as exc: return None, None, "خطای موقت هنگام دریافت وضعیت اشتراک."
     except Exception as exc:
         print(f"AliHapp status lookup error for {username}: {exc}")
         return None, None, 'خطای موقت هنگام دریافت وضعیت اشتراک.'
@@ -168,15 +168,6 @@ def _menu(config, user_id):
         config,
         is_admin=admin(user_id, config)
     )
-
-
-def _customer_balance_text(user_id):
-    balance = int(get_customer_balance(user_id) or 0)
-    if balance > 0:
-        return f"📒 وضعیت حساب: بدهکار به مبلغ {format_price(balance)} تومان"
-    if balance < 0:
-        return f"📒 وضعیت حساب: بستانکار به مبلغ {format_price(abs(balance))} تومان"
-    return "📒 وضعیت حساب: تسویه (بدهی یا طلبی ندارید)"
 
 
 def _remember_receipt_target(user_id, order_id):
@@ -581,10 +572,12 @@ def register(app, config):
                 return
 
             sub_map = {}
+            renewable_subscriptions = []
             for sub in subscriptions:
                 username = str(sub.get("username") or "").strip()
                 if not username or is_free_test_username(username):
                     continue
+                renewable_subscriptions.append(sub)
                 label = f"🔄 {sub['service_name']} | @{username} | #{sub['id']}"
                 sub_map[label] = sub["id"]
 
@@ -602,7 +595,7 @@ def register(app, config):
             }
             await message.reply_text(
                 "🔄 یکی از اشتراک‌های قبلی خود را برای تمدید انتخاب کنید:",
-                reply_markup=subscriptions_reply_keyboard(subscriptions, "🔄", include_id=True)
+                reply_markup=subscriptions_reply_keyboard(renewable_subscriptions, "🔄", include_id=True)
             )
             return
 
