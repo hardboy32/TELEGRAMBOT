@@ -1810,11 +1810,11 @@ def get_wallet_balance(user_id):
     return int(row["balance"] or 0)
 
 
-def get_wallet_transactions(user_id, limit=30):
+def get_wallet_transactions(user_id, limit=30, offset=0):
     conn = get_connection()
     rows = conn.execute(
-        "SELECT * FROM wallet_transactions WHERE user_id = ? ORDER BY id DESC LIMIT ?",
-        (user_id, int(limit))
+        "SELECT * FROM wallet_transactions WHERE user_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
+        (user_id, max(1, int(limit)), max(0, int(offset)))
     ).fetchall()
     conn.close()
     return [dict(row) for row in rows]
