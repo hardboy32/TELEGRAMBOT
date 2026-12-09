@@ -278,6 +278,8 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
     except Exception as notify_error:
         print(f"Wallet order progress notification failed #{order_id}: {notify_error}")
 
+    order = None
+    api_mutation_started = False
     try:
         order = get_order(order_id)
         if not order:
@@ -285,6 +287,9 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
         alihapp = AliHappClient()
         username = str(order.get("username") or "").strip()
         volume_gb = int(order.get("volume_gb") or 0)
+        if not username or volume_gb <= 0:
+            raise ValueError("اطلاعات سفارش برای فعال‌سازی معتبر نیست.")
+        api_mutation_started = True
         if order_type == "renew":
             api_user, subscription_url = await alihapp.renew_user(
                 username=username, add_volume_gb=volume_gb
@@ -319,10 +324,23 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
         # A definitive API rejection means provisioning was refused before
         # mutation. If no local subscription exists, reverse the wallet debit.
         refunded = False
-        if _is_definite_api_rejection(exc) and not get_subscription_by_order(order_id):
-            refunded = refund_wallet_order(
-                order_id, "بازگشت خودکار وجه به‌دلیل رد شدن درخواست فعال‌سازی"
-            )
+        # Before the provider mutation starts, failure is unambiguous and the
+        # wallet debit can be reversed. After a request is sent, refund only
+        # on an explicit provider rejection and only when no local subscription exists.
+        safe_to_refund = not api_mutation_started or _is_definite_api_rejection(exc)
+        has_local_subscription = True
+        if safe_to_refund and api_mutation_started:
+            try:
+                has_local_subscription = bool(get_subscription_by_order(order_id))
+            except Exception as check_error:
+                print(f"Wallet refund safety check failed #{order_id}: {check_error}")
+        if safe_to_refund and not has_local_subscription:
+            try:
+                refunded = refund_wallet_order(
+                    order_id, "بازگشت خودکار وجه به‌دلیل ناموفق بودن فعال‌سازی"
+                )
+            except Exception as refund_error:
+                print(f"Wallet refund database error #{order_id}: {refund_error}")
         try:
             if refunded:
                 await client.send_message(
@@ -348,7 +366,7 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
                      else "⚠️ بررسی دستی سفارش کیف پول لازم است؛ نتیجه API قطعی نیست.\n")
                     + f"🧾 سفارش: #{order_id}\n"
                     + f"👤 کاربر: <code>{user_id}</code>\n"
-                    + f"🔑 نام کاربری: <code>{html.escape(str(order.get('username') or ''))}</code>\n"
+                    + f"🔑 نام کاربری: <code>{html.escape(str((order or {}).get('username') or ''))}</code>\n"
                     + f"جزئیات داخلی: <code>{html.escape(str(exc)[:900])}</code>",
                     parse_mode=enums.ParseMode.HTML
                 )
