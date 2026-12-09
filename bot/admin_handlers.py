@@ -2983,8 +2983,17 @@ def register(app, config):
 
         uid = order["user_id"]
 
+        linked_sub = get_subscription_by_order(order_id)
+        has_live_subscription = bool(
+            linked_sub and str(linked_sub.get("status") or "").lower() != "deleted"
+        )
+        warning = (
+            "\n\nاشتراک VPN فعال حذف نمی‌شود و در فهرست Hermes باقی می‌ماند؛ "
+            "فقط سابقه سفارش پاک می‌شود و مبلغ آن به کیف پول برنمی‌گردد."
+            if has_live_subscription else ""
+        )
         await query.message.edit_text(
-            f"🗑 حذف سفارش #{order_id}؟\n\nاین عمل قابل برگشت نیست.",
+            f"🗑 حذف سفارش #{order_id}؟\n\nاین عمل قابل برگشت نیست.{warning}",
             reply_markup=InlineKeyboardMarkup(
                 [
                     [
@@ -3019,15 +3028,14 @@ def register(app, config):
 
         if order:
             linked_sub = get_subscription_by_order(order_id)
-            if linked_sub and str(linked_sub.get("status") or "").lower() != "deleted":
-                await query.answer(
-                    "ابتدا اکانت این اشتراک را از دکمه «حذف اکانت از سرویس» حذف کنید؛ سپس سفارش را پاک کنید.",
-                    show_alert=True
-                )
-                return
+            has_live_subscription = bool(
+                linked_sub and str(linked_sub.get("status") or "").lower() != "deleted"
+            )
 
             username = str(order.get("username") or "").strip()
-            if order.get("status") == "approved" and username:
+            # If no active Hermes subscription is linked, verify the remote
+            # account before deleting history or issuing a wallet refund.
+            if not has_live_subscription and order.get("status") == "approved" and username:
                 alihapp = AliHappClient()
                 if not alihapp.configured:
                     await query.answer(
@@ -3051,8 +3059,10 @@ def register(app, config):
                         )
                         return
 
-            if order.get("payment_method") == "wallet":
-                refund_wallet_order(order_id, "بازگشت وجه به‌دلیل حذف سفارش توسط مدیریت")
+            # A live subscription remains active after its order history is
+            # deleted, so its successful payment must never be refunded.
+            if order.get("payment_method") == "wallet" and not has_live_subscription:
+                refund_wallet_order(order_id, "بازگشت وجه به‌دلیل حذف سفارش ناموفق توسط مدیریت")
 
             if not delete_order(order_id):
                 await query.answer("سفارش حذف نشد یا قبلاً حذف شده است.", show_alert=True)

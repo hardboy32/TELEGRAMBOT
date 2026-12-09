@@ -307,20 +307,28 @@ class PaymentSafetyTests(unittest.TestCase):
             {"customer_1", "customer_2", "customer_3"}
         )
 
-    def test_admin_can_delete_approved_order_and_linked_subscription(self):
-        order_id = self._order()
-        self.assertTrue(database.set_receipt(order_id, "photo-file-id"))
-        self.assertTrue(database.approve_order(order_id))
+    def test_deleting_order_history_preserves_and_detaches_active_subscription(self):
+        database.adjust_wallet_balance(100, 5000, "wallet funding", 9)
+        order_id = database.create_wallet_order(
+            user_id=100, service_id=None, service_name="Test",
+            order_type="buy", username="customer", original_price=1000,
+            discount_percent=0, final_price=1000, volume_gb=10
+        )
         subscription_id = database.save_subscription(
             user_id=100, order_id=order_id, service_name="Test",
             username="customer", subscription_url="https://example.invalid",
             config_text="config"
         )
+        self.assertEqual(database.get_wallet_balance(100), 4000)
 
-        # Admin deletion intentionally removes the linked subscription too.
         self.assertTrue(database.delete_order(order_id))
         self.assertIsNone(database.get_order(order_id))
-        self.assertIsNone(database.get_subscription(subscription_id))
+        subscription = database.get_subscription(subscription_id)
+        self.assertIsNotNone(subscription)
+        self.assertIsNone(subscription["order_id"])
+        self.assertEqual(subscription["status"], "active")
+        # Deleting order history must not refund a still-active VPN service.
+        self.assertEqual(database.get_wallet_balance(100), 4000)
 
 
 class AliHappClientTests(unittest.IsolatedAsyncioTestCase):

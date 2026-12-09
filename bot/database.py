@@ -1074,8 +1074,17 @@ def delete_order(order_id):
         conn.close()
         return False
 
-    # Admin deletion also removes subscriptions created from this order.
-    cur.execute("DELETE FROM subscriptions WHERE order_id = ?", (order_id,))
+    # Deleting an order must not silently erase a still-active VPN subscription.
+    # Keep the Hermes subscription record and detach it from the deleted history.
+    cur.execute(
+        "UPDATE subscriptions SET order_id = NULL WHERE order_id = ? AND LOWER(COALESCE(status, '')) != 'deleted'",
+        (order_id,)
+    )
+    # Already-deleted local rows can be discarded with their order history.
+    cur.execute(
+        "DELETE FROM subscriptions WHERE order_id = ? AND LOWER(COALESCE(status, '')) = 'deleted'",
+        (order_id,)
+    )
 
     # A pending order reserves one coupon use. Releasing/deleting that order
     # must return the reservation so abandoned orders do not exhaust coupons.
