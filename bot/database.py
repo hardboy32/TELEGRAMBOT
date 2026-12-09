@@ -1915,35 +1915,56 @@ def refund_wallet_order(order_id, reason="بازگشت وجه به‌دلیل ن
         "SELECT user_id, expected_total, payment_method, coupon, status FROM orders WHERE id = ?",
         (order_id,)
     ).fetchone()
-    if not order or order["status"] not in ("approved", "completed"):
+    if not order:
         conn.rollback()
         conn.close()
         return False
-    amount = int(order["expected_total"] or 0)
-    if amount <= 0:
-        conn.rollback()
-        conn.close()
-        return True
-    cur.execute("""
-        INSERT OR IGNORE INTO wallet_transactions
-        (user_id, amount, transaction_type, description, reference_type, reference_id, created_at)
-        VALUES (?, ?, 'refund', ?, 'order', ?, ?)
-    """, (order["user_id"], amount, f"{reason} | سفارش #{order_id}", order_id, now()))
-    changed = cur.rowcount == 1
-    if changed and order["coupon"]:
-        cur.execute("""
-            UPDATE coupons SET used_count = MAX(0, used_count - 1)
-            WHERE code = ?
-        """, (str(order["coupon"]).upper(),))
+
     already_refunded = cur.execute("""
         SELECT 1 FROM wallet_transactions
         WHERE reference_type = 'order' AND reference_id = ?
           AND transaction_type = 'refund'
         LIMIT 1
     """, (order_id,)).fetchone() is not None
+    if already_refunded:
+        # Repair the visible order state if an earlier run credited the wallet
+        # but stopped before updating the order record.
+        cur.execute(
+            "UPDATE orders SET status = 'refunded' WHERE id = ? AND status IN ('approved', 'completed')",
+            (order_id,)
+        )
+        conn.commit()
+        conn.close()
+        return True
+
+    if order["status"] not in ("approved", "completed"):
+        conn.rollback()
+        conn.close()
+        return False
+
+    amount = int(order["expected_total"] or 0)
+    changed = False
+    if amount > 0:
+        cur.execute("""
+            INSERT OR IGNORE INTO wallet_transactions
+            (user_id, amount, transaction_type, description, reference_type, reference_id, created_at)
+            VALUES (?, ?, 'refund', ?, 'order', ?, ?)
+        """, (order["user_id"], amount, f"{reason} | سفارش #{order_id}", order_id, now()))
+        changed = cur.rowcount == 1
+        if changed and order["coupon"]:
+            cur.execute("""
+                UPDATE coupons SET used_count = MAX(0, used_count - 1)
+                WHERE code = ?
+            """, (str(order["coupon"]).upper(),))
+
+    if changed or amount <= 0:
+        cur.execute(
+            "UPDATE orders SET status = 'refunded' WHERE id = ? AND status IN ('approved', 'completed')",
+            (order_id,)
+        )
     conn.commit()
     conn.close()
-    return changed or already_refunded
+    return changed or amount <= 0
 
 
 def create_wallet_topup_invoice(user_id, amount):
