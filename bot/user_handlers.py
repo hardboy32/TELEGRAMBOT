@@ -1908,8 +1908,8 @@ def register(app, config):
             return
         if int(invoice.get("total_amount") or 0) == 0:
             if mark_invoice_paid(invoice_id):
-                await query.message.reply_text("✅ مبلغ فاکتور با اعتبار حساب شما تسویه شد.")
-                await query.answer("فاکتور تسویه شد.")
+                await query.message.reply_text("✅ فاکتور بدون مبلغ قابل پرداخت تکمیل شد.")
+                await query.answer("فاکتور تکمیل شد.")
             else:
                 await query.answer("تسویه فاکتور انجام نشد؛ با پشتیبانی تماس بگیرید.", show_alert=True)
             return
