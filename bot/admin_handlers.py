@@ -2761,7 +2761,7 @@ def register(app, config):
             return
 
         orders = get_user_orders(target_id)
-        subs = get_user_subscriptions(target_id)
+        subs = get_user_subscriptions(target_id, include_hidden=True)
         ref_count = get_referral_count(target_id)
 
         uname = user.get("username") or "—"
@@ -3090,7 +3090,7 @@ def register(app, config):
             return
 
         target_id = int(query.data.split("_")[-1])
-        subs = get_user_subscriptions(target_id)
+        subs = get_user_subscriptions(target_id, include_hidden=True)
 
         if not subs:
             await query.message.edit_text(
@@ -3473,7 +3473,7 @@ def register(app, config):
 
         target_id = int(query.data.split("_")[-1])
         active_remote = [
-            item for item in get_user_subscriptions(target_id)
+            item for item in get_user_subscriptions(target_id, include_hidden=True)
             if str(item.get("status") or "").lower() != "deleted"
         ]
         if active_remote:
