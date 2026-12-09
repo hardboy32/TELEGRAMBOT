@@ -285,7 +285,8 @@ def tutorials_reply_keyboard(
 
 def subscriptions_reply_keyboard(
     subscriptions,
-    prefix="📦"
+    prefix="📦",
+    include_id=False
 ):
 
     rows = []
@@ -303,6 +304,7 @@ def subscriptions_reply_keyboard(
                     f"{prefix} "
                     f"{sub['service_name']} | "
                     f"@{username}"
+                + (f" | #{sub['id']}" if include_id else "")
                 )
             ]
         )
