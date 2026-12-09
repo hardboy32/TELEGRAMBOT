@@ -251,7 +251,6 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
     except ValueError as exc:
         state.pop("wallet_processing", None)
         user_states[user_id] = state
-        user_states[user_id] = state
         await query.answer(str(exc), show_alert=True)
         return
     except Exception as exc:
@@ -267,13 +266,23 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
 
     state["step"] = "wallet_processing"
     user_states[user_id] = state
-    await query.answer("پرداخت از کیف پول انجام شد.")
-    await query.message.reply_text(
-        f"✅ پرداخت سفارش #{order_id} انجام شد. در حال ساخت سرویس..."
-    )
-    order = get_order(order_id)
-    alihapp = AliHappClient()
+    # Telegram UI failures must never interrupt a paid order before provisioning.
     try:
+        await query.answer("پرداخت از کیف پول انجام شد.")
+    except Exception as notify_error:
+        print(f"Wallet payment callback notification failed #{order_id}: {notify_error}")
+    try:
+        await query.message.reply_text(
+            f"✅ پرداخت سفارش #{order_id} انجام شد. در حال ساخت سرویس..."
+        )
+    except Exception as notify_error:
+        print(f"Wallet order progress notification failed #{order_id}: {notify_error}")
+
+    try:
+        order = get_order(order_id)
+        if not order:
+            raise RuntimeError(f"Wallet order #{order_id} disappeared after debit.")
+        alihapp = AliHappClient()
         username = str(order.get("username") or "").strip()
         volume_gb = int(order.get("volume_gb") or 0)
         if order_type == "renew":
@@ -314,20 +323,23 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
             refunded = refund_wallet_order(
                 order_id, "بازگشت خودکار وجه به‌دلیل رد شدن درخواست فعال‌سازی"
             )
-        if refunded:
-            await client.send_message(
-                user_id,
-                "❌ فعال‌سازی سفارش انجام نشد. مبلغ پرداختی به کیف پول شما برگشت داده شد.\n"
-                f"🧾 سفارش: #{order_id}\n"
-                f"💰 موجودی فعلی کیف پول: {format_price(get_wallet_balance(user_id))} تومان"
-            )
-        else:
-            await client.send_message(
-                user_id,
-                "⚠️ نتیجه نهایی فعال‌سازی سفارش هنوز مشخص نیست. برای جلوگیری از ساخت یا شارژ تکراری، "
-                "لطفاً سفارش دیگری ثبت نکنید؛ پشتیبانی وضعیت پرداخت و سرویس را بررسی می‌کند.\n"
-                f"🧾 سفارش: #{order_id}"
-            )
+        try:
+            if refunded:
+                await client.send_message(
+                    user_id,
+                    "❌ فعال‌سازی سفارش انجام نشد. مبلغ پرداختی به کیف پول شما برگشت داده شد.\n"
+                    f"🧾 سفارش: #{order_id}\n"
+                    f"💰 موجودی فعلی کیف پول: {format_price(get_wallet_balance(user_id))} تومان"
+                )
+            else:
+                await client.send_message(
+                    user_id,
+                    "⚠️ نتیجه نهایی فعال‌سازی سفارش هنوز مشخص نیست. برای جلوگیری از ساخت یا شارژ تکراری، "
+                    "لطفاً سفارش دیگری ثبت نکنید؛ پشتیبانی وضعیت پرداخت و سرویس را بررسی می‌کند.\n"
+                    f"🧾 سفارش: #{order_id}"
+                )
+        except Exception as notify_error:
+            print(f"Wallet order customer notification failed #{order_id}: {notify_error}")
         for admin_id in config.get("admin_ids", []):
             try:
                 await client.send_message(
