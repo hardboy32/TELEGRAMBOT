@@ -999,8 +999,8 @@ def register(app, config):
                     )
                     await message.reply_text(f"✅ شارژ کیف پول فاکتور #{invoice_id} تکمیل شد.")
                 else:
-                    customer_message = f"✅ فاکتور #{invoice_id} به‌طور کامل تسویه شد."
-                    await message.reply_text(f"✅ فاکتور #{invoice_id} کامل تسویه شد.")
+                    customer_message = f"✅ پرداخت فاکتور #{invoice_id} به‌طور کامل ثبت شد."
+                    await message.reply_text(f"✅ پرداخت فاکتور #{invoice_id} کامل شد.")
                 try:
                     await client.send_message(result["user_id"], customer_message)
                 except Exception:
