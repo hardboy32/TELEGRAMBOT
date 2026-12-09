@@ -316,9 +316,14 @@ class PaymentSafetyTests(unittest.TestCase):
         )
         self.assertEqual(len(database.get_user_subscriptions(100)), 2)
         self.assertTrue(database.delete_subscription(second, user_id=100))
-        self.assertIsNone(database.get_subscription(first))
-        self.assertIsNone(database.get_subscription(second))
+        first_record = database.get_subscription(first)
+        second_record = database.get_subscription(second)
+        self.assertEqual(first_record["hidden"], 1)
+        self.assertEqual(second_record["hidden"], 1)
+        # Customers no longer see either renewal row, but admins and order
+        # safety checks retain the full local history.
         self.assertEqual(database.get_user_subscriptions(100), [])
+        self.assertEqual(len(database.get_user_subscriptions(100, include_hidden=True)), 2)
 
     def test_deleting_remote_account_marks_all_renewal_records_deleted(self):
         first = database.save_subscription(
@@ -332,6 +337,24 @@ class PaymentSafetyTests(unittest.TestCase):
             sub = database.get_subscription(subscription_id)
             self.assertEqual(sub["status"], "deleted")
             self.assertEqual(sub["subscription_url"], "")
+        self.assertEqual(database.get_user_subscriptions(100), [])
+
+    def test_hiding_subscription_preserves_order_link_for_refund_safety(self):
+        order_id = self._order()
+        subscription_id = database.save_subscription(
+            user_id=100,
+            order_id=order_id,
+            service_name="Test",
+            username="customer",
+            subscription_url="https://example.invalid/customer",
+            config_text=None,
+        )
+
+        self.assertTrue(database.delete_subscription(subscription_id, user_id=100))
+        hidden = database.get_subscription_by_order(order_id)
+        self.assertIsNotNone(hidden)
+        self.assertEqual(hidden["id"], subscription_id)
+        self.assertEqual(hidden["hidden"], 1)
         self.assertEqual(database.get_user_subscriptions(100), [])
 
     def test_deleting_order_history_preserves_and_detaches_active_subscription(self):
