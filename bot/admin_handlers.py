@@ -99,6 +99,7 @@ def _order_status_label(status):
         "approved": "تأیید پرداخت‌شده ✅",
         "rejected": "رد شده ❌",
         "completed": "تکمیل‌شده ✅",
+        "refunded": "وجه برگشت داده شد 💰",
     }.get(str(status or "").lower(), "نامشخص")
 
 
@@ -2842,7 +2843,7 @@ def register(app, config):
         )
 
         rows = []
-        if order.get("status") != "approved":
+        if order.get("status") == "pending":
             rows.append([
                 InlineKeyboardButton(
                     "⏳ در انتظار بررسی",
