@@ -106,44 +106,18 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertEqual(database.get_order(first)["status"], "approved")
         self.assertEqual(database.get_order(second)["status"], "approved")
 
-    def test_pending_orders_allocate_balance_once_and_reassign_after_rejection(self):
+    def test_new_orders_ignore_retired_customer_ledger(self):
         first = self._order()
         second = self._order()
+        for order_id in (first, second):
+            order = database.get_order(order_id)
+            self.assertEqual(order["balance_before"], 0)
+            self.assertEqual(order["expected_total"], order["final_price"])
 
-        first_order = database.get_order(first)
-        second_order = database.get_order(second)
-        self.assertEqual(first_order["balance_before"], 500)
-        self.assertEqual(first_order["expected_total"], 1500)
-        self.assertEqual(second_order["balance_before"], 0)
-        self.assertEqual(second_order["expected_total"], 1000)
-
-        self.assertTrue(database.reject_order(first))
-        second_order = database.get_order(second)
-        self.assertEqual(second_order["balance_before"], 500)
-        self.assertEqual(second_order["expected_total"], 1500)
-
-        self.assertTrue(database.set_receipt(second, "receipt-second"))
-        self.assertTrue(database.approve_order(second))
-        self.assertEqual(database.get_customer_balance(100), 0)
-
-    def test_unused_credit_moves_to_next_pending_order_after_approval(self):
-        database.add_customer_ledger_entry(100, -1000, "additional credit")
-        first = database.create_order(
-            user_id=100, service_id=None, service_name="Small",
-            order_type="buy", username="customer", original_price=100,
-            discount_percent=0, final_price=100
-        )
-        second = self._order()
-
-        self.assertEqual(database.get_order(first)["balance_before"], -500)
-        self.assertEqual(database.get_order(second)["balance_before"], 0)
-
-        self.assertTrue(database.set_receipt(first, "receipt-first"))
-        self.assertTrue(database.approve_order(first))
-
-        second_order = database.get_order(second)
-        self.assertEqual(second_order["balance_before"], -400)
-        self.assertEqual(second_order["expected_total"], 600)
+    def test_new_order_does_not_consume_legacy_ledger_balance(self):
+        order_id = self._order()
+        self.assertEqual(database.get_order(order_id)["balance_before"], 0)
+        self.assertEqual(database.get_customer_balance(100), 500)
 
     def test_admin_pending_list_includes_orders_without_receipts(self):
         first = self._order()
