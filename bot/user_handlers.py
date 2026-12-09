@@ -153,6 +153,8 @@ async def _live_subscription_details(sub):
         print(f"AliHapp status lookup error for {username}: {exc}")
         return None, None, 'خطای موقت هنگام دریافت وضعیت اشتراک.'
 
+from bot.order_locks import serialize_user_order_action
+
 from bot.messages import (
     welcome,
     join_required,
@@ -240,6 +242,7 @@ async def _reconfirm_if_price_changed(query, user_id, state, service, discount, 
     return True
 
 
+@serialize_user_order_action(lambda client, query, user_id, state, order_type, config: user_id)
 async def _finish_wallet_order(client, query, user_id, state, order_type, config):
     if state.get("wallet_processing"):
         await query.answer("پرداخت شما در حال پردازش است.", show_alert=True)
@@ -318,6 +321,7 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
         return
 
     state["step"] = "wallet_processing"
+    state["processing_order_id"] = order_id
     user_states[user_id] = state
     # Telegram UI failures must never interrupt a paid order before provisioning.
     try:
@@ -428,7 +432,9 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
                 )
             except Exception as notify_error:
                 print(f"Wallet provisioning admin alert failed: {notify_error}")
-    user_states.pop(user_id, None)
+    current_state = user_states.get(user_id)
+    if current_state and current_state.get("processing_order_id") == order_id:
+        user_states.pop(user_id, None)
 
 
 def register(app, config):
