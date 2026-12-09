@@ -236,10 +236,29 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
     if coupon:
         coupon_obj = get_coupon(coupon)
         if not coupon_obj:
-            # Do not keep a stale coupon percentage after expiry/deactivation.
-            # A registered partner still retains the guaranteed 15% discount.
-            discount = 15 if is_partner(user_id) else 0
+            # Never silently charge a higher wallet price than the one the
+            # customer confirmed. Re-quote and require a fresh confirmation.
+            partner_discount = 15 if is_partner(user_id) else 0
+            _, previous_quote = calc(service["price"], discount)
+            _, refreshed_quote = calc(service["price"], partner_discount)
             coupon = None
+            if refreshed_quote != previous_quote:
+                state["coupon"] = None
+                state["discount"] = partner_discount
+                user_states[user_id] = state
+                await query.message.reply_text(
+                    order_text(
+                        service, state.get("username"), partner_discount,
+                        refreshed_quote, order_type, coupon=None
+                    ),
+                    reply_markup=confirm_order_keyboard()
+                )
+                await query.answer(
+                    "کد تخفیف منقضی یا غیرفعال شده است؛ مبلغ جدید را دوباره تأیید کنید.",
+                    show_alert=True
+                )
+                return
+            discount = partner_discount
         else:
             discount = max(discount, int(coupon_obj["percent"]))
     _, final_price = calc(service["price"], discount)
