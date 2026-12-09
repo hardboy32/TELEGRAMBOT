@@ -184,6 +184,73 @@ def _wallet_bonus_percent():
     return max(0, min(100, value))
 
 
+def _wallet_home_text(balance):
+    return (
+        "💰 کیف پول Hermes\n\n"
+        f"💵 موجودی قابل استفاده: <b>{format_price(balance)} تومان</b>\n\n"
+        f"🎁 هدیه شارژ: {_wallet_bonus_percent()}٪ مبلغ شارژ، پس از تأیید پرداخت به موجودی اضافه می‌شود.\n\n"
+        "برای مشاهده گردش مالی و جزئیات هر پرداخت، بخش تراکنش‌ها را باز کنید."
+    )
+
+
+def _wallet_home_keyboard():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("➕ شارژ کیف پول", callback_data="wallet_topup_start")],
+        [InlineKeyboardButton("📜 مشاهده تراکنش‌ها", callback_data="wallet_transactions_page_0")],
+        [InlineKeyboardButton("⬅️ منوی اصلی", callback_data="user_home")],
+    ])
+
+
+def _wallet_transactions_keyboard(offset, has_more):
+    rows = []
+    navigation = []
+    if offset > 0:
+        navigation.append(InlineKeyboardButton("⬅️ قبلی", callback_data=f"wallet_transactions_page_{max(0, offset - 8)}"))
+    if has_more:
+        navigation.append(InlineKeyboardButton("بعدی ➡️", callback_data=f"wallet_transactions_page_{offset + 8}"))
+    if navigation:
+        rows.append(navigation)
+    rows.append([InlineKeyboardButton("➕ شارژ کیف پول", callback_data="wallet_topup_start")])
+    rows.append([InlineKeyboardButton("↩️ بازگشت به کیف پول", callback_data="wallet_home")])
+    return InlineKeyboardMarkup(rows)
+
+
+def _wallet_transactions_text(entries, offset):
+    if not entries:
+        return "📜 <b>تراکنش‌های کیف پول</b>\n\nهنوز تراکنشی برای کیف پول شما ثبت نشده است."
+
+    type_labels = {
+        "topup": "شارژ کیف پول",
+        "bonus": "هدیه شارژ",
+        "debit": "پرداخت سفارش",
+        "refund": "بازگشت وجه",
+        "admin_adjustment": "اصلاح موجودی توسط مدیریت",
+    }
+    lines = ["📜 <b>تراکنش‌های کیف پول</b>", ""]
+    for index, item in enumerate(entries, start=offset + 1):
+        amount = int(item.get("amount") or 0)
+        sign = "+" if amount >= 0 else "−"
+        transaction_type = type_labels.get(
+            str(item.get("transaction_type") or ""),
+            "تراکنش"
+        )
+        reference = ""
+        if item.get("reference_type") == "invoice" and item.get("reference_id"):
+            reference = f" | فاکتور #{int(item['reference_id'])}"
+        elif item.get("reference_type") == "order" and item.get("reference_id"):
+            reference = f" | سفارش #{int(item['reference_id'])}"
+        description = html.escape(str(item.get("description") or transaction_type))
+        lines.append(
+            f"<b>{index}. {html.escape(transaction_type)}</b>\n"
+            f"💰 مبلغ: <b>{sign}{format_price(abs(amount))} تومان</b>\n"
+            f"🧾 {description}{reference}\n"
+            f"📅 {html.escape(str(format_jalali_datetime(item.get('created_at'))))}"
+        )
+        if index < offset + len(entries):
+            lines.append("")
+    return "\n".join(lines)
+
+
 def _menu(config, user_id):
     return main_menu(
         config,
@@ -830,27 +897,10 @@ def register(app, config):
 
         if text == "💰 کیف پول":
             balance = get_wallet_balance(user_id)
-            entries = get_wallet_transactions(user_id, 10)
-            lines = [
-                "💰 کیف پول Hermes",
-                "",
-                f"💵 موجودی قابل استفاده: {format_price(balance)} تومان",
-                "",
-                f"🎁 با هر شارژ کیف پول، {_wallet_bonus_percent()}٪ مبلغ شارژ به‌عنوان هدیه به موجودی شما اضافه می‌شود."
-            ]
-            if entries:
-                lines.extend(["", "📜 آخرین تراکنش‌ها:"])
-                for item in entries:
-                    sign = "+" if int(item["amount"]) > 0 else "−"
-                    lines.append(
-                        f"{sign}{format_price(abs(int(item['amount'])))} تومان | "
-                        f"{item['description']} | {format_jalali_datetime(item.get('created_at'))}"
-                    )
             await message.reply_text(
-                "\n".join(lines),
-                reply_markup=InlineKeyboardMarkup([[
-                    InlineKeyboardButton("➕ شارژ کیف پول", callback_data="wallet_topup_start")
-                ]])
+                _wallet_home_text(balance),
+                parse_mode=enums.ParseMode.HTML,
+                reply_markup=_wallet_home_keyboard()
             )
             return
 
@@ -2021,6 +2071,39 @@ def register(app, config):
         await query.message.reply_text(
             f"📸 حالا عکس رسید پرداخت سفارش #{order_id} را ارسال کنید."
         )
+
+    @app.on_callback_query(filters.regex(r"^wallet_home$"))
+    async def wallet_home(client, query):
+        if query.from_user.id != query.message.chat.id:
+            await query.answer("این گزینه فقط برای صاحب حساب است.", show_alert=True)
+            return
+        await query.message.edit_text(
+            _wallet_home_text(get_wallet_balance(query.from_user.id)),
+            parse_mode=enums.ParseMode.HTML,
+            reply_markup=_wallet_home_keyboard()
+        )
+        await query.answer()
+
+    @app.on_callback_query(filters.regex(r"^wallet_transactions_page_\d+$"))
+    async def wallet_transactions_page(client, query):
+        if query.from_user.id != query.message.chat.id:
+            await query.answer("این بخش فقط برای صاحب حساب است.", show_alert=True)
+            return
+        offset = int(query.data.rsplit("_", 1)[1])
+        entries = get_wallet_transactions(query.from_user.id, limit=9, offset=offset)
+        has_more = len(entries) > 8
+        visible_entries = entries[:8]
+        if not visible_entries and offset > 0:
+            offset = max(0, offset - 8)
+            entries = get_wallet_transactions(query.from_user.id, limit=9, offset=offset)
+            has_more = len(entries) > 8
+            visible_entries = entries[:8]
+        await query.message.edit_text(
+            _wallet_transactions_text(visible_entries, offset),
+            parse_mode=enums.ParseMode.HTML,
+            reply_markup=_wallet_transactions_keyboard(offset, has_more)
+        )
+        await query.answer()
 
     @app.on_callback_query(filters.regex(r"^wallet_topup_start$"))
     async def wallet_topup_start(client, query):
