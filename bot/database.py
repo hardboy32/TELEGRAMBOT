@@ -209,6 +209,14 @@ def init_db():
             created_by INTEGER
         )
     """)
+    subscription_columns = {
+        row["name"] for row in cur.execute("PRAGMA table_info(subscriptions)").fetchall()
+    }
+    if "hidden" not in subscription_columns:
+        cur.execute(
+            "ALTER TABLE subscriptions ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0"
+        )
+
     order_columns = {row["name"] for row in cur.execute("PRAGMA table_info(orders)").fetchall()}
     if "payment_method" not in order_columns:
         cur.execute("ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'card'")
@@ -967,14 +975,17 @@ def save_subscription(
     return subscription_id
 
 
-def get_user_subscriptions(user_id):
-    """Return only subscriptions still present in the user's Hermes list."""
+def get_user_subscriptions(user_id, include_hidden=False):
+    """Return the user's visible subscriptions; admins may request hidden history."""
     conn = get_connection()
+    visibility = "" if include_hidden else "AND COALESCE(hidden, 0) = 0"
 
-    rows = conn.execute("""
+    rows = conn.execute(f"""
         SELECT *
         FROM subscriptions
-        WHERE user_id = ? AND LOWER(COALESCE(status, '')) != 'deleted'
+        WHERE user_id = ?
+          AND LOWER(COALESCE(status, '')) != 'deleted'
+          {visibility}
         ORDER BY id DESC
     """, (user_id,)).fetchall()
 
@@ -1186,7 +1197,7 @@ def update_order_status(order_id, status):
 
 
 def delete_subscription(subscription_id, user_id=None):
-    """Delete one admin-selected row, or all same-account rows for its owner."""
+    """Hide a customer's account from their list; admins may physically remove a row."""
     conn = get_connection()
     if user_id is None:
         cur = conn.execute(
@@ -1205,13 +1216,20 @@ def delete_subscription(subscription_id, user_id=None):
         username = str(row["username"] or "").strip()
         if username:
             cur = conn.execute(
-                "DELETE FROM subscriptions WHERE user_id = ? AND LOWER(username) = LOWER(?)",
-                (user_id, username)
+                """
+                UPDATE subscriptions
+                SET hidden = 1, updated_at = ?
+                WHERE user_id = ? AND LOWER(username) = LOWER(?)
+                """,
+                (now(), user_id, username)
             )
         else:
             cur = conn.execute(
-                "DELETE FROM subscriptions WHERE id = ? AND user_id = ?",
-                (subscription_id, user_id)
+                """
+                UPDATE subscriptions SET hidden = 1, updated_at = ?
+                WHERE id = ? AND user_id = ?
+                """,
+                (now(), subscription_id, user_id)
             )
         deleted = cur.rowcount > 0
     conn.commit()
