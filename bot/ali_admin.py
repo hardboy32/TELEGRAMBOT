@@ -101,7 +101,8 @@ def _home_keyboard():
         [InlineKeyboardButton("📊 آمار هرمس", callback_data="ali_admin_stats")],
         [InlineKeyboardButton("🖥 وضعیت سرورها", callback_data="ali_admin_nodes")],
         [InlineKeyboardButton("👥 افزایش حجم گروهی", callback_data="ali_admin_bulk_start")],
-        [InlineKeyboardButton("🧩 بررسی تنظیمات اتصال", callback_data="ali_admin_group")],
+        [InlineKeyboardButton("🧪 تست اتصال و دسترسی‌ها", callback_data="ali_admin_diagnostics")],
+        [InlineKeyboardButton("🧩 بررسی تنظیمات گروه", callback_data="ali_admin_group")],
         [InlineKeyboardButton("⬅️ پنل مدیریت", callback_data="admin_home")],
     ])
 
@@ -337,6 +338,76 @@ def register(app, config):
                 reply_markup=_home_keyboard(),
                 parse_mode="html",
             )
+
+    @app.on_callback_query(filters.regex(r"^ali_admin_diagnostics$"))
+    async def ali_admin_diagnostics(client, query):
+        if not admin(query.from_user.id, config):
+            await query.answer("دسترسی ندارید.", show_alert=True)
+            return
+
+        await query.answer("در حال آزمایش اتصال؛ لطفاً صبر کنید...")
+        api = AliHappClient()
+        if not api.configured:
+            await query.message.edit_text(
+                "🧪 نتیجه بررسی اتصال هرمس\\n\\n"
+                "🔴 کلید اتصال در تنظیمات هاست پیدا نشد.\\n"
+                "متغیر ALIHAPP_API_KEY باید در بخش Variables هاست تنظیم شود.",
+                reply_markup=_home_keyboard(),
+            )
+            return
+
+        results = []
+        auth_ok = False
+
+        def status_label(exc):
+            message = str(exc)
+            if "(401)" in message:
+                return "کلید توسط پنل پذیرفته نشد (401)"
+            if "(403)" in message:
+                return "کلید معتبر است، اما این دسترسی مجاز نیست (403)"
+            if "(404)" in message:
+                return "مسیر یا مورد در پنل پیدا نشد (404)"
+            return "ارتباط یا پاسخ ناموفق بود"
+
+        try:
+            await api.admin_info()
+            auth_ok = True
+            results.append("✅ اعتبارسنجی کلید: موفق")
+        except Exception as exc:
+            results.append("❌ بررسی کلید: " + status_label(exc))
+            print(f"Hermes AliHapp diagnostics /admin failed: {exc}")
+
+        try:
+            users_payload = await api.users()
+            auth_ok = True
+            users = users_payload
+            if isinstance(users, dict):
+                users = users.get("users", users.get("items", users.get("data", [])))
+            count = len(users) if isinstance(users, list) else "دریافت شد"
+            results.append(f"✅ دسترسی خواندن کاربران: موفق ({count})")
+        except Exception as exc:
+            results.append("❌ دسترسی خواندن کاربران: " + status_label(exc))
+            print(f"Hermes AliHapp diagnostics /users failed: {exc}")
+
+        try:
+            group_id = await api.get_default_group_id()
+            auth_ok = True
+            results.append(f"✅ گروه دسترسی alihapp: پیدا شد (شناسه {group_id})")
+        except Exception as exc:
+            results.append("❌ گروه دسترسی alihapp: " + status_label(exc))
+            print(f"Hermes AliHapp diagnostics groups failed: {exc}")
+
+        if auth_ok:
+            results.append("")
+            results.append("ℹ️ ساخت اکانت هنوز با این تست فقط از نظر اتصال و پیدا شدن گروه بررسی شده؛ برای تأیید مجوز ساخت، باید یک سفارش آزمایشی واقعی انجام شود.")
+        else:
+            results.append("")
+            results.append("⛔ تا اصلاح کلید اتصال، سفارش جدید ثبت نکنید.")
+
+        await query.message.edit_text(
+            "🧪 نتیجه بررسی اتصال Hermes\\n\\n" + "\\n".join(results),
+            reply_markup=_home_keyboard(),
+        )
 
     @app.on_callback_query(filters.regex(r"^ali_admin_group$"))
     async def ali_admin_group(client, query):
