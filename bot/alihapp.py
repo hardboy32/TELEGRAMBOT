@@ -14,9 +14,17 @@ class AliHappError(RuntimeError):
     pass
 
 
-# A renewal is a read-modify-write operation. Serialize it per username so
-# simultaneous paid renewals cannot overwrite each other's volume increase.
-_RENEW_LOCKS = {}
+# Volume increases are read-modify-write operations. Serialize every
+# caller (customer renewals and admin increases) by username so concurrent
+# operations cannot overwrite one another's new data limit.
+_USER_MUTATION_LOCKS = {}
+
+
+def _user_mutation_lock(username):
+    normalized = str(username or "").strip().casefold()
+    if not normalized:
+        raise AliHappError("نام کاربری برای تغییر حجم معتبر نیست.")
+    return _USER_MUTATION_LOCKS.setdefault(normalized, asyncio.Lock())
 
 
 def extract_user_data(payload):
@@ -178,26 +186,45 @@ class AliHappClient:
             "PUT", f"/user/{quote(str(username), safe='')}", payload=payload
         )
 
-    async def renew_user(self, username, add_volume_gb):
-        normalized_username = str(username).strip().casefold()
-        lock = _RENEW_LOCKS.setdefault(normalized_username, asyncio.Lock())
-        async with lock:
+    async def add_user_volume(self, username, add_volume_gb, *, reactivate=False):
+        """Increase an existing finite quota without losing concurrent increases.
+
+        This shared method is used by both customer renewals and admin tools.
+        """
+        amount_gb = int(add_volume_gb)
+        if amount_gb <= 0:
+            raise AliHappError("مقدار افزایش حجم باید بیشتر از صفر باشد.")
+
+        async with _user_mutation_lock(username):
             current = await self.get_user(username)
             user_data = extract_user_data(current)
             current_limit = int(user_data.get("data_limit") or 0)
             if current_limit <= 0:
                 raise AliHappError(
-                    "سقف حجم کاربر در علی‌هاپ نامحدود یا نامشخص است؛ تمدید حجمی خودکار انجام نشد."
+                    "سقف حجم کاربر در علی‌هاپ نامحدود یا نامشخص است؛ افزایش خودکار انجام نشد."
                 )
-            # Increase the existing cap, preserving any unused traffic.
-            new_limit = current_limit + int(add_volume_gb) * 1024 ** 3
-            # Renewals must also reactivate an account that AliHapp marked
-            # disabled after expiry; otherwise added traffic can remain unusable.
+
+            # Read and write under the same per-username lock. This preserves
+            # unused traffic and prevents a parallel renewal/admin increase
+            # from writing a stale quota over the newer one.
+            new_limit = current_limit + amount_gb * 1024 ** 3
             updated = await self.update_user(
-                username, data_limit_bytes=new_limit, status="active"
+                username,
+                data_limit_bytes=new_limit,
+                status="active" if reactivate else None,
             )
-            subscription_url = extract_subscription_url(updated) or extract_subscription_url(current)
-            return updated, subscription_url
+            return updated, current
+
+    async def renew_user(self, username, add_volume_gb):
+        # A renewal also reactivates an account disabled after expiry.
+        updated, current = await self.add_user_volume(
+            username, add_volume_gb, reactivate=True
+        )
+        subscription_url = (
+            extract_subscription_url(updated)
+            or extract_subscription_url(current)
+        )
+        return updated, subscription_url
 
     async def reset_user(self, username):
         return await self.request(
