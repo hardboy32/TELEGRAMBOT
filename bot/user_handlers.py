@@ -1796,7 +1796,7 @@ def register(app, config):
                             f"مانده قابل پرداخت: {format_price(invoice_remaining)} تومان"
                         ),
                         reply_markup=InlineKeyboardMarkup([
-                            [InlineKeyboardButton("✅ تأیید و تسویه کامل", callback_data=f"admin_invoice_approve_{invoice_id}")],
+                            [InlineKeyboardButton("✅ تأیید پرداخت کامل", callback_data=f"admin_invoice_approve_{invoice_id}")],
                             [InlineKeyboardButton("💳 ثبت پرداخت جزئی", callback_data=f"admin_invoice_partial_{invoice_id}")]
                         ])
                     )
@@ -1995,7 +1995,7 @@ def register(app, config):
                 await query.message.reply_text("✅ فاکتور بدون مبلغ قابل پرداخت تکمیل شد.")
                 await query.answer("فاکتور تکمیل شد.")
             else:
-                await query.answer("تسویه فاکتور انجام نشد؛ با پشتیبانی تماس بگیرید.", show_alert=True)
+                await query.answer("تکمیل پرداخت فاکتور انجام نشد؛ با پشتیبانی تماس بگیرید.", show_alert=True)
             return
         remaining_amount = max(0, int(invoice["total_amount"]) - int(invoice.get("paid_amount") or 0))
         invoice_receipt_targets[query.from_user.id] = {"invoice_id": invoice_id}
