@@ -139,6 +139,26 @@ async def _show_user(client, query, username, *, answer=True):
 
 
 def register(app, config):
+
+    # Do not let an unfinished AliHapp admin input consume customer-menu text.
+    @app.on_message(
+        filters.private & filters.text,
+        group=-19
+    )
+    async def cancel_ali_admin_input_on_customer_navigation(client, message):
+        user_id = message.from_user.id
+        if not admin(user_id, config):
+            return
+        navigation_labels = {
+            "🛒 خرید سرویس", "🔄 تمدید", "💰 کیف پول",
+            "📦 اشتراک‌های من", "📊 وضعیت اشتراک", "👥 دعوت دوستان",
+            "🎟️ کد تخفیف", "📜 تاریخچه سفارش‌ها", "👤 حساب من",
+            "☎️ پشتیبانی", "📚 آموزش", "🎁 تست رایگان", "🎉 جشنواره",
+            "🏠 منوی اصلی", "⬅️ بازگشت", "🏠 منوی کاربر",
+        }
+        if (message.text or "").strip() in navigation_labels:
+            states.pop(user_id, None)
+
     @app.on_callback_query(filters.regex(r"^ali_admin_home$"))
     async def ali_admin_home(client, query):
         if not admin(query.from_user.id, config):
