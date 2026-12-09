@@ -202,19 +202,19 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
     if not AliHappClient().configured:
         state.pop("wallet_processing", None)
         user_states[user_id] = state
-        await query.answer("پرداخت کیف پول تا زمان فعال بودن اتصال علی‌هاپ در دسترس نیست.", show_alert=True)
+        await query.answer("پرداخت کیف پول تا زمان فعال بودن اتصال سرویس در دسترس نیست.", show_alert=True)
         return
     if order_type == "renew":
         try:
             remote_payload = await AliHappClient().get_user(str(state.get("username") or "").strip())
             remote_user = extract_user_data(remote_payload)
             if not remote_user or not remote_user.get("username"):
-                raise AliHappError("اکانت در علی‌هاپ پیدا نشد.")
+                raise AliHappError("اکانت در سرویس پیدا نشد.")
         except Exception as exc:
             state.pop("wallet_processing", None)
             user_states[user_id] = state
             await query.answer(
-                "این اشتراک در علی‌هاپ وجود ندارد یا وضعیت آن قابل تأیید نیست؛ هیچ مبلغی از کیف پول کسر نشد.",
+                "این اشتراک در سرویس وجود ندارد یا وضعیت آن قابل تأیید نیست؛ هیچ مبلغی از کیف پول کسر نشد.",
                 show_alert=True
             )
             print(f"AliHapp wallet renewal pre-check failed for {user_id}: {exc}")
@@ -259,7 +259,7 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
     user_states[user_id] = state
     await query.answer("پرداخت از کیف پول انجام شد.")
     await query.message.reply_text(
-        f"✅ پرداخت سفارش #{order_id} انجام شد. در حال ساخت سرویس در علی‌هاپ..."
+        f"✅ پرداخت سفارش #{order_id} انجام شد. در حال ساخت سرویس در سرویس..."
     )
     order = get_order(order_id)
     alihapp = AliHappClient()
@@ -277,7 +277,7 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
             )
             subscription_url = extract_subscription_url(api_user)
         if not subscription_url:
-            raise AliHappError("لینک اشتراک از علی‌هاپ دریافت نشد.")
+            raise AliHappError("لینک اشتراک از سرویس دریافت نشد.")
         subscription_id = save_subscription(
             user_id=user_id, order_id=order_id, service_name=order["service_name"],
             username=username, subscription_url=subscription_url, config_text=None
@@ -529,7 +529,7 @@ def register(app, config):
                 await message.reply_text("⛔ گزینه خرید سرویس فعلاً غیرفعال است.", reply_markup=_menu(config, user_id))
                 return
             if not AliHappClient().configured:
-                await message.reply_text("⛔ اتصال علی‌هاپ فعال نیست؛ تا زمان برقراری اتصال، امکان ثبت سفارش جدید وجود ندارد.", reply_markup=_menu(config, user_id))
+                await message.reply_text("⛔ اتصال سرویس فعال نیست؛ تا زمان برقراری اتصال، امکان ثبت سفارش جدید وجود ندارد.", reply_markup=_menu(config, user_id))
                 return
 
             services = [s for s in get_services(True) if int(s.get("volume_gb") or 0) >= 10]
@@ -571,22 +571,39 @@ def register(app, config):
             if not config.get("renew_enabled", True):
                 await message.reply_text("⛔ گزینه تمدید فعلاً غیرفعال است.", reply_markup=_menu(config, user_id))
                 return
-            if not AliHappClient().configured:
-                await message.reply_text("⛔ اتصال علی‌هاپ فعال نیست؛ تا زمان برقراری اتصال، امکان تمدید وجود ندارد.", reply_markup=_menu(config, user_id))
+
+            subscriptions = get_user_subscriptions(user_id)
+            if not subscriptions:
+                await message.reply_text(
+                    "📦 هنوز اشتراکی برای تمدید ندارید. ابتدا یک سرویس تهیه کنید.",
+                    reply_markup=_menu(config, user_id)
+                )
+                return
+
+            sub_map = {}
+            for sub in subscriptions:
+                username = str(sub.get("username") or "").strip()
+                if not username or is_free_test_username(username):
+                    continue
+                label = f"🔄 {sub['service_name']} | @{username} | #{sub['id']}"
+                sub_map[label] = sub["id"]
+
+            if not sub_map:
+                await message.reply_text(
+                    "⛔ اشتراک قابل تمدیدی در حساب شما پیدا نشد.",
+                    reply_markup=_menu(config, user_id)
+                )
                 return
 
             user_states[user_id] = {
-                "step": "renew_username",
-                "order_type": "renew"
+                "step": "pick_renew_sub",
+                "order_type": "renew",
+                "sub_map": sub_map
             }
-
             await message.reply_text(
-                "🔄 تمدید سرویس\n\n"
-                "👤 نام کاربری قبلی که موقع خرید استفاده کرده‌اید را بفرستید:\n"
-                "(بدون @)\n\n"
-                f"{_customer_balance_text(user_id)}"
+                "🔄 یکی از اشتراک‌های قبلی خود را برای تمدید انتخاب کنید:",
+                reply_markup=subscriptions_reply_keyboard(subscriptions, "🔄", include_id=True)
             )
-
             return
 
         if text == "📦 اشتراک‌های من":
@@ -1028,6 +1045,62 @@ def register(app, config):
 
             return
 
+        # انتخاب اشتراک قبلی برای تمدید
+        if state and state.get("step") == "pick_renew_sub":
+            sub_map = state.get("sub_map") or {}
+            if text not in sub_map:
+                await message.reply_text("لطفاً یکی از اشتراک‌های فهرست را انتخاب کنید.")
+                return
+
+            sub = get_subscription(sub_map[text])
+            if not sub or int(sub.get("user_id") or 0) != user_id:
+                user_states.pop(user_id, None)
+                await message.reply_text("❌ اشتراک انتخاب‌شده معتبر نیست.", reply_markup=_menu(config, user_id))
+                return
+
+            username = str(sub.get("username") or "").strip()
+            if not username or is_free_test_username(username):
+                await message.reply_text("⛔ این اشتراک قابل تمدید نیست.")
+                return
+
+            if not AliHappClient().configured:
+                await message.reply_text("⛔ سرویس تمدید موقتاً در دسترس نیست؛ بعداً دوباره تلاش کنید.")
+                return
+            try:
+                remote_payload = await AliHappClient().get_user(username)
+                remote_user = extract_user_data(remote_payload)
+                if not remote_user or not remote_user.get("username"):
+                    await message.reply_text("❌ این اشتراک در حال حاضر قابل تمدید نیست.")
+                    return
+            except Exception as exc:
+                print(f"Renewal pre-check failed for user {user_id}: {exc}")
+                await message.reply_text("⚠️ امکان بررسی اشتراک وجود ندارد. لطفاً کمی بعد دوباره تلاش کنید.")
+                return
+
+            services = [s for s in get_services(True) if int(s.get("volume_gb") or 0) >= 10]
+            if not services:
+                await message.reply_text("⛔ در حال حاضر بسته‌ای برای تمدید موجود نیست.")
+                return
+
+            services_map = {
+                f"📦 {s['name']} | {s['volume_gb']}GB": s["id"]
+                for s in services
+            }
+            user_states[user_id] = {
+                "step": "pick_service",
+                "order_type": "renew",
+                "username": username,
+                "subscription_id": sub["id"],
+                "services_map": services_map,
+                "discount": 15 if is_partner(user_id) else 0
+            }
+            await message.reply_text(
+                f"✅ اشتراک انتخاب‌شده: @{username}\n\n"
+                "📦 حجم موردنظر برای تمدید را انتخاب کنید یا حجم دلخواه را بزنید:",
+                reply_markup=services_reply_keyboard(services, include_custom=True)
+            )
+            return
+
         # انتخاب اشتراک برای مشاهده
         if state and state.get("step") == "pick_sub":
 
@@ -1071,75 +1144,11 @@ def register(app, config):
             )
 
 
-        # تمدید: دریافت نام کاربری قبلی
         if state and state.get("step") == "renew_username":
-
-            username = normalize_username(text)
-
-            if is_free_test_username(username):
-                await message.reply_text("⛔ اشتراک تست فقط یک ساعت اعتبار دارد و قابل تمدید نیست.")
-                return
-
-            if not valid_username(username):
-                await message.reply_text(
-                    "❌ نام کاربری نامعتبر است.\n\n"
-                    "فقط حروف انگلیسی، عدد و _ مجاز است.\n"
-                    "حداقل ۳ و حداکثر ۳۲ کاراکتر.\n"
-                    "(بدون @)"
-                )
-                return
-
-            # Never allow a legacy-provider username into the payment flow.
-            alihapp = AliHappClient()
-            if not alihapp.configured:
-                await message.reply_text("❌ اتصال علی‌هاپ تنظیم نشده است؛ تمدید ممکن نیست.")
-                return
-            try:
-                remote_payload = await alihapp.get_user(username)
-                remote_user = extract_user_data(remote_payload)
-                if not remote_user or not remote_user.get("username"):
-                    await message.reply_text("❌ این نام کاربری در علی‌هاپ وجود ندارد و قابل تمدید نیست.")
-                    return
-            except AliHappError as exc:
-                error_text = str(exc).lower()
-                if "404" in error_text or "not found" in error_text:
-                    await message.reply_text(
-                        "❌ این حساب در علی‌هاپ پیدا نشد؛ احتمالاً متعلق به سرویس قبلی است و قابل تمدید نیست."
-                    )
-                else:
-                    await message.reply_text(
-                        "⚠️ وضعیت حساب در علی‌هاپ مشخص نشد. فعلاً پرداخت انجام ندهید و کمی بعد دوباره تلاش کنید."
-                    )
-                return
-            except Exception as exc:
-                print(f"AliHapp manual renewal pre-check failed: {exc}")
-                await message.reply_text(
-                    "⚠️ ارتباط با علی‌هاپ برقرار نشد. فعلاً پرداخت انجام ندهید و بعداً دوباره تلاش کنید."
-                )
-                return
-
-            services = [s for s in get_services(True) if int(s.get("volume_gb") or 0) >= 10]
-
-            services_map = {}
-            for s in services:
-                label = (
-                    f"📦 {s['name']} | {s['volume_gb']}GB"
-                )
-                services_map[label] = s["id"]
-
-            user_states[user_id] = {
-                "step": "pick_service",
-                "order_type": "renew",
-                "username": username,
-                "services_map": services_map,
-                "discount": 15 if is_partner(user_id) else 0
-            }
-
+            user_states.pop(user_id, None)
             await message.reply_text(
-                f"✅ نام کاربری: {username}\n\n"
-                f"{_customer_balance_text(user_id)}\n\n"
-                "📦 سرویس موردنظر برای تمدید را انتخاب کنید:",
-                reply_markup=services_reply_keyboard(services, include_custom=True)
+                "برای تمدید، از منوی اصلی گزینه «🔄 تمدید» را بزنید و اشتراک قبلی خود را انتخاب کنید.",
+                reply_markup=_menu(config, user_id)
             )
             return
 
@@ -1402,7 +1411,7 @@ def register(app, config):
             alihapp = AliHappClient()
             if not alihapp.configured:
                 await message.reply_text(
-                    "❌ اتصال علی‌هاپ تنظیم نشده است؛ فعلاً امکان ثبت نام کاربری و خرید وجود ندارد."
+                    "❌ اتصال سرویس تنظیم نشده است؛ فعلاً امکان ثبت نام کاربری و خرید وجود ندارد."
                 )
                 return
 
@@ -1416,7 +1425,7 @@ def register(app, config):
                     if str(remote_user.get("username") or "").lower() == candidate.lower():
                         continue
                     raise AliHappError(
-                        "پاسخ بررسی نام کاربری از علی‌هاپ قابل تشخیص نیست؛ دوباره تلاش کنید."
+                        "پاسخ بررسی نام کاربری از سرویس قابل تشخیص نیست؛ دوباره تلاش کنید."
                     )
                 except AliHappError as exc:
                     error_text = str(exc).lower()
@@ -1424,14 +1433,14 @@ def register(app, config):
                         username = candidate
                         break
                     await message.reply_text(
-                        "⚠️ امکان بررسی یکتابودن نام کاربری در علی‌هاپ وجود ندارد. کمی بعد دوباره تلاش کنید."
+                        "⚠️ امکان بررسی یکتابودن نام کاربری در سرویس وجود ندارد. کمی بعد دوباره تلاش کنید."
                     )
                     print(f"AliHapp username availability check failed: {exc}")
                     return
                 except Exception as exc:
                     print(f"AliHapp username availability check failed: {exc}")
                     await message.reply_text(
-                        "⚠️ ارتباط با علی‌هاپ برای بررسی نام کاربری برقرار نشد. کمی بعد دوباره تلاش کنید."
+                        "⚠️ ارتباط با سرویس برای بررسی نام کاربری برقرار نشد. کمی بعد دوباره تلاش کنید."
                     )
                     return
 
@@ -2076,24 +2085,24 @@ def register(app, config):
         # showing either card or wallet renewal options.
         alihapp = AliHappClient()
         if not alihapp.configured:
-            await query.answer("اتصال علی‌هاپ در دسترس نیست؛ تمدید ممکن نیست.", show_alert=True)
+            await query.answer("اتصال سرویس در دسترس نیست؛ تمدید ممکن نیست.", show_alert=True)
             return
         try:
             remote_payload = await alihapp.get_user(str(sub.get("username") or "").strip())
             remote_user = extract_user_data(remote_payload)
             if not remote_user or not remote_user.get("username"):
-                await query.answer("این اشتراک در علی‌هاپ پیدا نشد و قابل تمدید نیست.", show_alert=True)
+                await query.answer("این اشتراک در سرویس پیدا نشد و قابل تمدید نیست.", show_alert=True)
                 return
         except AliHappError as exc:
             message = str(exc).lower()
             if "404" in message or "not found" in message:
-                await query.answer("این اشتراک متعلق به سرویس قبلی است یا در علی‌هاپ وجود ندارد؛ تمدید آن ممکن نیست.", show_alert=True)
+                await query.answer("این اشتراک متعلق به سرویس قبلی است یا در سرویس وجود ندارد؛ تمدید آن ممکن نیست.", show_alert=True)
             else:
-                await query.answer("وضعیت اشتراک در علی‌هاپ مشخص نشد؛ لطفاً بعداً دوباره تلاش کنید.", show_alert=True)
+                await query.answer("وضعیت اشتراک در سرویس مشخص نشد؛ لطفاً بعداً دوباره تلاش کنید.", show_alert=True)
             return
         except Exception as exc:
             print(f"AliHapp renewal pre-check failed: {exc}")
-            await query.answer("ارتباط با علی‌هاپ برقرار نشد؛ تمدید فعلاً ممکن نیست.", show_alert=True)
+            await query.answer("ارتباط با سرویس برقرار نشد؛ تمدید فعلاً ممکن نیست.", show_alert=True)
             return
 
         service_name = sub["service_name"]
