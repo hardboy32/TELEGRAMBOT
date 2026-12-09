@@ -27,7 +27,7 @@ def payment(card, name):
     )
 
 
-def order_text(service, username, discount, final_price, order_type="buy", balance=0):
+def order_text(service, username, discount, final_price, order_type="buy", coupon=None):
     if order_type == "renew":
         title = "🔄 تمدید سرویس"
         intro = "اطلاعات تمدید سرویس شما:"
@@ -43,24 +43,16 @@ def order_text(service, username, discount, final_price, order_type="buy", balan
         f"📦 سرویس: {service['name']}\n"
         f"💾 حجم: {service['volume_gb']}GB\n"
         f"👤 نام کاربری: {username}\n\n"
-        f"💰 قیمت اصلی: {service['price']:,} تومان\n"
     )
 
-    if discount:
-        text += f"🎟️ تخفیف: {discount}%\n"
-
-    balance = int(balance or 0)
-    payable = max(0, int(final_price) + balance)
-
-    if balance > 0:
-        text += f"📒 بدهی قبلی: {balance:,} تومان\n"
-    elif balance < 0:
-        text += f"📒 اعتبار حساب: {abs(balance):,} تومان\n"
-
-    text += f"💵 مبلغ قابل پرداخت: {payable:,} تومان\n"
-
-    if balance < 0 and abs(balance) > int(final_price):
-        text += f"🎁 اعتبار باقی‌مانده پس از این خرید: {abs(balance) - int(final_price):,} تومان\n"
+    if coupon:
+        text += (
+            f"💰 قیمت اصلی: {service['price']:,} تومان\n"
+            f"🎟️ کد تخفیف: {coupon}\n"
+            f"💵 مبلغ پس از تخفیف: {int(final_price):,} تومان\n"
+        )
+    else:
+        text += f"💰 مبلغ قابل پرداخت: {int(final_price):,} تومان\n"
 
     text += f"\n{action}"
 
