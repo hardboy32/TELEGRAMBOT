@@ -718,21 +718,10 @@ def create_order(
             conn.close()
             raise ValueError("ظرفیت استفاده از کد تخفیف تمام شده است.")
 
-    row = cur.execute(
-        "SELECT COALESCE(SUM(amount), 0) AS balance FROM customer_ledger WHERE user_id = ?",
-        (user_id,)
-    ).fetchone()
-    balance = int(row["balance"] or 0)
-    reserved_row = cur.execute(
-        "SELECT COALESCE(SUM(balance_before), 0) AS reserved "
-        "FROM orders WHERE user_id = ? AND status = 'pending'",
-        (user_id,)
-    ).fetchone()
-    # Allocate any existing debt/credit to the oldest outstanding order only.
-    # This prevents every parallel order from charging or consuming the same
-    # account balance snapshot.
-    balance -= int(reserved_row["reserved"] or 0)
-    expected_total = max(0, int(final_price) + balance)
+    # New purchases use the wallet/payment amount only. The retired customer
+    # ledger is not applied to new orders; historical orders keep their snapshots.
+    balance = 0
+    expected_total = int(final_price)
     cur.execute("""
         INSERT INTO orders (
             user_id, service_id, service_name, order_type, username,
@@ -746,7 +735,6 @@ def create_order(
         int(volume_gb or 0), now(), balance, expected_total
     ))
     order_id = cur.lastrowid
-    _rebalance_pending_order_balances(cur, user_id)
     conn.commit()
     conn.close()
     return order_id
