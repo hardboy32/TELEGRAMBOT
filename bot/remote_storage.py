@@ -1422,11 +1422,11 @@ async def restore_from_remote(force_config=False):
                 should_restore_config = remote_config_time > local_config_time + 30
 
             if should_restore_config:
-                try:
-                    await _restore_config_from_message(config_message)
-                    print("Remote Storage: newer/missing configuration restored.")
-                except Exception as e:
-                    print(f"Remote config restore error: {e}")
+                # A failed restore must abort the complete restore operation.
+                # Continuing could let startup upload stale local settings over
+                # the newer pinned backup.
+                await _restore_config_from_message(config_message)
+                print("Remote Storage: newer/missing configuration restored.")
             else:
                 print("Remote Storage: keeping local configuration; remote copy is not provably newer.")
 

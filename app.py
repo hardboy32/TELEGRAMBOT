@@ -248,8 +248,12 @@ async def main():
                 restored = await restore_from_remote(
                     force_config=bool(remote_setup_done and not local_setup_done)
                 )
-                if restored:
-                    mark_remote_state_ready()
+                if not restored:
+                    raise RuntimeError(
+                        "بازیابی وضعیت از بکاپ تلگرام کامل نشد؛ برای جلوگیری از بالا آمدن با اطلاعات قدیمی، "
+                        "ربات متوقف شد. کانال‌های بکاپ و آخرین نسخه‌های ذخیره‌شده را بررسی کنید."
+                    )
+                mark_remote_state_ready()
 
         else:
 

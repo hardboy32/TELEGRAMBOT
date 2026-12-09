@@ -162,10 +162,7 @@ def inspect_backup(zip_path):
 
                 base = os.path.basename(name)
 
-                if (
-                    name not in ALLOWED_NAMES
-                    and base not in ALLOWED_NAMES
-                ):
+                if name not in ALLOWED_NAMES:
 
                     return {
                         "ok": False,
