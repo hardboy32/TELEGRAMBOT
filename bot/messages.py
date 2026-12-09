@@ -49,6 +49,7 @@ def order_text(service, username, discount, final_price, order_type="buy", coupo
         text += (
             f"💰 قیمت اصلی: {service['price']:,} تومان\n"
             f"🎟️ کد تخفیف: {coupon}\n"
+            f"📉 میزان تخفیف: {int(discount)}٪\n"
             f"💵 مبلغ پس از تخفیف: {int(final_price):,} تومان\n"
         )
     else:
