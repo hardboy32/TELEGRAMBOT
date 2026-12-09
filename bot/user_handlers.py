@@ -174,6 +174,14 @@ receipt_targets = PersistentStateMap("user_receipt_targets", ttl_seconds=7 * 24 
 invoice_receipt_targets = PersistentStateMap("user_invoice_receipt_targets", ttl_seconds=7 * 24 * 60 * 60)
 
 
+def _wallet_bonus_percent():
+    try:
+        value = int(get_setting("wallet_bonus_percent", "10"))
+    except (TypeError, ValueError):
+        value = 10
+    return max(0, min(100, value))
+
+
 def _menu(config, user_id):
     return main_menu(
         config,
@@ -822,7 +830,7 @@ def register(app, config):
                 "",
                 f"💵 موجودی قابل استفاده: {format_price(balance)} تومان",
                 "",
-                "🎁 با هر شارژ کیف پول، ۱۰٪ مبلغ شارژ به‌عنوان هدیه به موجودی شما اضافه می‌شود."
+                f"🎁 با هر شارژ کیف پول، {_wallet_bonus_percent()}٪ مبلغ شارژ به‌عنوان هدیه به موجودی شما اضافه می‌شود."
             ]
             if entries:
                 lines.extend(["", "📜 آخرین تراکنش‌ها:"])
@@ -1256,7 +1264,7 @@ def register(app, config):
             await message.reply_text(
                 f"💰 درخواست شارژ کیف پول #{invoice_id} ثبت شد.\n"
                 f"مبلغ واریزی: {format_price(amount)} تومان\n"
-                f"🎁 هدیه پس از تأیید پرداخت: {format_price(amount * 10 // 100)} تومان\n\n"
+                f"🎁 هدیه پس از تأیید پرداخت ({_wallet_bonus_percent()}٪): {format_price(amount * _wallet_bonus_percent() // 100)} تومان\n\n"
                 f"💳 شماره کارت: {config.get('payment_card', 'YOUR_CARD')}\n"
                 f"👤 صاحب کارت: {config.get('payment_name', 'CARD_OWNER')}\n\n"
                 "پس از واریز، دکمه زیر را بزنید و عکس رسید را ارسال کنید. "

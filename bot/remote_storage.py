@@ -155,6 +155,7 @@ async def _get_chat_info(chat_id):
 
 
 async def start_storage(app):
+    global BOT_TOKEN
     global _storage_app
     global _storage_started
     global _storage_data_chat_id
@@ -162,6 +163,9 @@ async def start_storage(app):
     global _storage_files_chat_id
 
     _storage_app = app
+    # Refresh at startup because app.load_config() may have resolved BOT_TOKEN
+    # from a local .env file after this module was imported.
+    BOT_TOKEN = os.getenv("BOT_TOKEN") or BOT_TOKEN
 
     if not BOT_TOKEN:
         print(

@@ -146,6 +146,9 @@ def load_config():
     config["api_id"] = api_id
     config["api_hash"] = api_hash
     config["bot_token"] = bot_token
+    # Remote Storage reads the Telegram Bot API token independently of Pyrogram.
+    # Propagate the resolved value so the supported .env fallback works there too.
+    os.environ["BOT_TOKEN"] = bot_token
 
     if "purchase_open" not in config:
         config["purchase_open"] = True

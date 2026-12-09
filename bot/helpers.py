@@ -7,7 +7,8 @@ SECRET_CONFIG_KEYS = (
     "api_hash",
     "bot_token",
     "payment_card",
-    "payment_name"
+    "payment_name",
+    "alihapp_api_key"
 )
 
 
@@ -110,7 +111,7 @@ def save_config(config, path="config.json"):
     data = {}
 
     for key, value in config.items():
-        if key in SECRET_CONFIG_KEYS:
+        if str(key).lower() in SECRET_CONFIG_KEYS:
             continue
 
         data[key] = value
@@ -129,7 +130,7 @@ def apply_restored_config(config, path="config.json"):
         restored = json.load(f)
 
     for key, value in restored.items():
-        if key in SECRET_CONFIG_KEYS:
+        if str(key).lower() in SECRET_CONFIG_KEYS:
             continue
 
         config[key] = value

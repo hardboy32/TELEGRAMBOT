@@ -113,7 +113,7 @@ async def check_low_volume_once(client, config):
                         f"📦 سرویس: {subscription.get('service_name') or 'VPN'}\n"
                         f"👤 نام کاربری: {username}\n"
                         f"💾 حجم باقی‌مانده: {result.get('remaining')}\n"
-                        f"📉 کمتر از {threshold}٪ حجم اولیه باقی مانده است.\n\n"
+                        f"📉 کمتر از {threshold}٪ از حجم کل فعلی باقی مانده است.\n\n"
                         "برای تمدید سرویس می‌توانید از منوی ربات اقدام کنید."
                     )
                     try:
