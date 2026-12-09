@@ -236,6 +236,9 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
     if coupon:
         coupon_obj = get_coupon(coupon)
         if not coupon_obj:
+            # Do not keep a stale coupon percentage after expiry/deactivation.
+            # A registered partner still retains the guaranteed 15% discount.
+            discount = 15 if is_partner(user_id) else 0
             coupon = None
         else:
             discount = max(discount, int(coupon_obj["percent"]))
