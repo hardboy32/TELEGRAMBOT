@@ -2732,7 +2732,7 @@ def register(app, config):
             f"🆔 شناسه: <code>{target_id}</code>\n"
             f"📛 نام: {html.escape(str(name))}\n"
             f"🔗 یوزرنیم تلگرام: {html.escape(str(uname))}\n"
-            f"📅 عضویت: {user.get('joined_at') or '—'}\n"
+            f"📅 عضویت: {format_jalali_datetime(user.get('joined_at'))}\n"
             f"👥 دعوت موفق: {ref_count}\n"
             f"🧾 تعداد سفارش: {len(orders)}\n"
             f"📦 تعداد اشتراک: {len(subs)}\n"
@@ -2777,12 +2777,12 @@ def register(app, config):
             lines.append(
                 f"#{o['id']} | {html.escape(str(o['service_name']))} | "
                 f"<code>{html.escape(str(o['username']))}</code> | "
-                f"{format_price(o['final_price'])} | {o['status']}"
+                f"{format_price(o['final_price'])} | {_order_status_label(o.get('status'))}"
             )
             rows.append(
                 [
                     InlineKeyboardButton(
-                        f"#{o['id']} | {o['status']}",
+                        f"#{o['id']} | {_order_status_label(o.get('status'))}",
                         callback_data=f"admin_o_{o['id']}"
                     )
                 ]
@@ -3114,7 +3114,7 @@ def register(app, config):
             f"📦 سرویس: {sub['service_name']}\n"
             f"👤 نام کاربری: <code>{sub['username']}</code>\n"
             f"🔵 وضعیت: {sub['status']}\n"
-            f"📅 ایجاد: {sub.get('created_at') or '—'}\n\n"
+            f"📅 ایجاد: {format_jalali_datetime(sub.get('created_at'))}\n\n"
             f"⚙️ کانفیگ:\n<code>{cfg}</code>\n"
         )
         api = AliHappClient()
@@ -3459,7 +3459,7 @@ def register(app, config):
                 sign = "+" if amount > 0 else "−"
                 lines.append(
                     f"{sign}{format_price(abs(amount))} تومان | "
-                    f"{html.escape(str(item['description']))} | {item['created_at']}"
+                    f"{html.escape(str(item['description']))} | {format_jalali_datetime(item.get('created_at'))}"
                 )
         else:
             lines.extend(["", "هنوز تراکنشی ثبت نشده است."])
