@@ -507,7 +507,7 @@ def register(app, config):
                 clear_subscription_alerts_by_username(username)
                 result = f"{amount} گیگابایت به سقف فعلی اضافه شد."
             elif step == "limit":
-                await api.update_user(username, volume_gb=amount)
+                await api.set_user_volume_limit(username, amount)
                 clear_subscription_alerts_by_username(username)
                 result = f"سقف کل سرویس روی {amount} گیگابایت تنظیم شد."
             elif step == "days":
