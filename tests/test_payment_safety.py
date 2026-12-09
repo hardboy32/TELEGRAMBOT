@@ -120,6 +120,7 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertEqual(database.get_wallet_balance(100), 1000)
 
         self.assertTrue(database.refund_wallet_order(order_id, "test refund"))
+        self.assertEqual(database.get_order(order_id)["status"], "refunded")
         self.assertTrue(database.refund_wallet_order(order_id, "duplicate test refund"))
         self.assertEqual(database.get_wallet_balance(100), 3000)
 
@@ -129,6 +130,7 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertTrue(database.approve_order(order_id))
 
         self.assertTrue(database.refund_wallet_order(order_id, "test card refund"))
+        self.assertEqual(database.get_order(order_id)["status"], "refunded")
         self.assertTrue(database.refund_wallet_order(order_id, "duplicate test card refund"))
         self.assertEqual(database.get_wallet_balance(100), 1000)
 
