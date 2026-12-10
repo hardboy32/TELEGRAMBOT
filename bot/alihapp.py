@@ -5,6 +5,7 @@ or commit it to the repository.
 """
 import asyncio
 import os
+import secrets
 from urllib.parse import quote
 
 import aiohttp
