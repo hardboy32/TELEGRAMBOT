@@ -1999,6 +1999,85 @@ def create_wallet_order(user_id, service_id, service_name, order_type, username,
         conn.close()
 
 
+
+def credit_order_cashback(order_id, created_by=None):
+    """Credit the configured purchase cashback once, after a live subscription exists.
+
+    The same percentage used for wallet top-ups applies to successful purchases
+    paid by card or wallet. A linked, non-deleted subscription is required so
+    merely approving a card receipt can never earn cashback.
+    """
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("BEGIN IMMEDIATE")
+    try:
+        order = cur.execute(
+            """
+            SELECT user_id, status, expected_total, final_price
+            FROM orders WHERE id = ?
+            """,
+            (int(order_id),)
+        ).fetchone()
+        if not order or str(order["status"]).lower() not in ("approved", "completed"):
+            conn.rollback()
+            return 0
+
+        subscription = cur.execute(
+            """
+            SELECT 1 FROM subscriptions
+            WHERE order_id = ?
+              AND LOWER(COALESCE(status, '')) != 'deleted'
+            LIMIT 1
+            """,
+            (int(order_id),)
+        ).fetchone()
+        if not subscription:
+            conn.rollback()
+            return 0
+
+        try:
+            percent = int(_setting_value(cur, "wallet_bonus_percent", 10))
+        except (TypeError, ValueError):
+            percent = 10
+        percent = max(0, min(100, percent))
+
+        # expected_total is the actual amount charged after discounts;
+        # final_price is retained as a fallback for older order records.
+        paid_amount = max(
+            0,
+            int(order["expected_total"] or order["final_price"] or 0)
+        )
+        cashback = paid_amount * percent // 100
+        if cashback <= 0:
+            conn.commit()
+            return 0
+
+        cur.execute(
+            """
+            INSERT OR IGNORE INTO wallet_transactions
+            (user_id, amount, transaction_type, description,
+             reference_type, reference_id, created_at, created_by)
+            VALUES (?, ?, 'cashback', ?, 'order', ?, ?, ?)
+            """,
+            (
+                int(order["user_id"]),
+                cashback,
+                f"پاداش {percent}٪ خرید سفارش #{int(order_id)}",
+                int(order_id),
+                now(),
+                created_by,
+            )
+        )
+        credited = cur.rowcount == 1
+        conn.commit()
+        return cashback if credited else 0
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def refund_wallet_order(order_id, reason="بازگشت وجه به‌دلیل ناموفق بودن ساخت سرویس"):
     """Credit a failed, already-paid order to the wallet exactly once.
 
