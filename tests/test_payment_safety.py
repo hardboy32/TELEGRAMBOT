@@ -146,7 +146,7 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertEqual(len(cashback), 1)
         self.assertEqual(cashback[0]["reference_id"], order_id)
 
-    def test_wallet_purchase_cashback_is_returned_after_activation(self):
+    def test_wallet_purchase_does_not_receive_cashback_after_activation(self):
         database.adjust_wallet_balance(100, 5000, "test wallet funding", 9)
         order_id = database.create_wallet_order(
             user_id=100, service_id=None, service_name="Wallet test",
@@ -160,8 +160,13 @@ class PaymentSafetyTests(unittest.TestCase):
             username="customer", subscription_url="https://example.invalid/sub/customer",
             config_text=None
         )
-        self.assertEqual(database.credit_order_cashback(order_id), 200)
-        self.assertEqual(database.get_wallet_balance(100), 3200)
+        self.assertEqual(database.credit_order_cashback(order_id), 0)
+        self.assertEqual(database.get_wallet_balance(100), 3000)
+        cashback = [
+            item for item in database.get_wallet_transactions(100)
+            if item["transaction_type"] == "cashback"
+        ]
+        self.assertEqual(cashback, [])
 
     def test_purchase_cashback_is_not_given_without_a_live_subscription(self):
         order_id = self._order()
