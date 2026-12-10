@@ -123,6 +123,53 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertTrue(database.approve_order(order_id))
         self.assertEqual(database.get_wallet_balance(100), 0)
 
+    def test_card_purchase_cashback_is_credited_after_activation_and_only_once(self):
+        order_id = self._order()
+        self.assertTrue(database.set_receipt(order_id, "card-receipt"))
+        self.assertTrue(database.approve_order(order_id))
+
+        # Approving the receipt alone must not grant cashback.
+        self.assertEqual(database.credit_order_cashback(order_id), 0)
+        self.assertEqual(database.get_wallet_balance(100), 0)
+
+        database.save_subscription(
+            user_id=100, order_id=order_id, service_name="Test",
+            username="customer", subscription_url="https://example.invalid/sub/customer",
+            config_text=None
+        )
+        self.assertEqual(database.credit_order_cashback(order_id, created_by=9), 100)
+        self.assertEqual(database.credit_order_cashback(order_id, created_by=9), 0)
+        self.assertEqual(database.get_wallet_balance(100), 100)
+
+        transactions = database.get_wallet_transactions(100)
+        cashback = [item for item in transactions if item["transaction_type"] == "cashback"]
+        self.assertEqual(len(cashback), 1)
+        self.assertEqual(cashback[0]["reference_id"], order_id)
+
+    def test_wallet_purchase_cashback_is_returned_after_activation(self):
+        database.adjust_wallet_balance(100, 5000, "test wallet funding", 9)
+        order_id = database.create_wallet_order(
+            user_id=100, service_id=None, service_name="Wallet test",
+            order_type="buy", username="customer", original_price=2000,
+            discount_percent=0, final_price=2000, volume_gb=10
+        )
+        self.assertEqual(database.get_wallet_balance(100), 3000)
+
+        database.save_subscription(
+            user_id=100, order_id=order_id, service_name="Wallet test",
+            username="customer", subscription_url="https://example.invalid/sub/customer",
+            config_text=None
+        )
+        self.assertEqual(database.credit_order_cashback(order_id), 200)
+        self.assertEqual(database.get_wallet_balance(100), 3200)
+
+    def test_purchase_cashback_is_not_given_without_a_live_subscription(self):
+        order_id = self._order()
+        self.assertTrue(database.set_receipt(order_id, "card-receipt"))
+        self.assertTrue(database.approve_order(order_id))
+        self.assertEqual(database.credit_order_cashback(order_id), 0)
+        self.assertEqual(database.get_wallet_balance(100), 0)
+
     def test_wallet_order_ignores_legacy_ledger_and_refunds_only_once(self):
         database.adjust_wallet_balance(100, 3000, "test wallet funding", 9)
         order_id = database.create_wallet_order(
