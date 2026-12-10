@@ -63,7 +63,7 @@ from bot.keyboards import (
 from bot.remote_storage import store_media_message
 
 from bot.alihapp import (
-    AliHappClient, AliHappError, extract_user_data, extract_subscription_url
+    AliHappClient, AliHappError, extract_user_data, extract_subscription_url, find_available_username
 )
 
 from bot.referrals import record_successful_purchase
