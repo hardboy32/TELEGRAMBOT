@@ -439,7 +439,7 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
         await record_successful_purchase(client, user_id, order_id)
         cashback_notice = (
             f"🎁 پاداش خرید به کیف پول شما اضافه شد: {format_price(cashback_amount)} تومان\n"
-            f"💰 موجودی کیف پول: {format_price(get_wallet_balance(user_id))} تومان\\n"
+            f"💰 موجودی کیف پول: {format_price(get_wallet_balance(user_id))} تومان\n"
             if cashback_amount else ""
         )
         try:
