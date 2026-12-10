@@ -31,7 +31,6 @@ from bot.database import (
     get_wallet_balance,
     get_wallet_transactions,
     create_wallet_order,
-    credit_order_cashback,
     refund_wallet_order,
     is_partner,
     save_subscription,
@@ -188,7 +187,7 @@ def _wallet_home_text(balance):
     return (
         "💰 کیف پول Hermes\n\n"
         f"💵 موجودی قابل استفاده: <b>{format_price(balance)} تومان</b>\n\n"
-        f"🎁 پاداش شارژ و خرید: {_wallet_bonus_percent()}٪ مبلغ شارژ پس از تأیید پرداخت و مبلغ خرید پس از فعال‌سازی موفق سرویس به کیف پول اضافه می‌شود.\n\n"
+        f"🎁 هدیه شارژ کیف پول و خرید کارت‌به‌کارت: {_wallet_bonus_percent()}٪ پس از تأیید پرداخت/فعال‌سازی موفق به کیف پول اضافه می‌شود. خرید با موجودی کیف پول شامل هدیه نیست.\n\n"
         "برای مشاهده گردش مالی و جزئیات هر پرداخت، بخش تراکنش‌ها را باز کنید."
     )
 
@@ -431,24 +430,13 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
             user_id=user_id, order_id=order_id, service_name=order["service_name"],
             username=username, subscription_url=subscription_url, config_text=None
         )
-        cashback_amount = 0
-        try:
-            cashback_amount = credit_order_cashback(order_id)
-        except Exception as cashback_error:
-            print(f"Wallet purchase cashback failed for order #{order_id}: {cashback_error}")
         await record_successful_purchase(client, user_id, order_id)
-        cashback_notice = (
-            f"🎁 پاداش خرید به کیف پول شما اضافه شد: {format_price(cashback_amount)} تومان\n"
-            f"💰 موجودی کیف پول: {format_price(get_wallet_balance(user_id))} تومان\n"
-            if cashback_amount else ""
-        )
         try:
             await client.send_message(
                 user_id,
                 "🎉 سرویس شما با موفقیت فعال شد!\n\n"
             f"🧾 سفارش: #{order_id}\n📦 سرویس: {html.escape(str(order['service_name']))}\n"
             f"💾 حجم: {volume_gb}GB\n👤 نام کاربری: <code>{html.escape(username)}</code>\n\n"
-            f"{cashback_notice}"
             f"🔗 لینک اشتراک:\n{html.escape(str(subscription_url))}",
                 parse_mode=enums.ParseMode.HTML,
                 reply_markup=_subscription_delivery_keyboard(subscription_id, subscription_url)
