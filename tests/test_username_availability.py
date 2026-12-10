@@ -29,28 +29,18 @@ class UsernameAvailabilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result), len("RIYA2234") + 1)
         self.assertNotIn(result.casefold(), api.occupied)
 
-    async def test_never_adds_more_than_three_digits(self):
+    async def test_uses_at_most_three_digits_when_shorter_suffixes_are_taken(self):
         base = "RIYA2234"
-        occupied = {base}
-        occupied.update(f"{base}{digit}" for digit in range(10))
-        # Force every tested two-digit candidate to be occupied; all
-        # three-digit candidates remain free.
-        class TwoDigitCollisionAliHapp(FakeAliHapp):
-            async def get_user(self, username):
-                self.checked.append(username)
-                if len(username) <= len(base) + 2:
-                    raise AliHappError("404 User not found") if len(username) == len(base) + 1 else None
-                raise AliHappError("404 User not found")
-        # A controlled provider makes the base and one-digit variants taken,
-        # then returns the first two-digit variant as available.
+
         class ControlledAliHapp:
             async def get_user(self, username):
-                if username == base or (len(username) == len(base) + 1):
+                if len(username) <= len(base) + 2:
                     return {"username": username}
                 raise AliHappError("404 User not found")
+
         result = await find_available_username(ControlledAliHapp(), base)
         self.assertTrue(result.startswith(base))
-        self.assertEqual(len(result) - len(base), 2)
+        self.assertEqual(len(result) - len(base), 3)
         self.assertLessEqual(len(result) - len(base), 3)
 
 
