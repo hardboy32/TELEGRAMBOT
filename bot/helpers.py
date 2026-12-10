@@ -71,14 +71,14 @@ def normalize_username(username):
 
 
 def append_username_suffix(username, suffix):
-    """Build a normalized AliHapp username with a unique five-digit suffix."""
+    """Append a short numeric suffix without changing the requested base name."""
     base = normalize_username(username).lower()
     suffix = str(suffix)
-    if not base or len(base) > 26:
-        raise ValueError("نام اصلی باید بین ۳ تا ۲۶ کاراکتر باشد.")
-    if len(suffix) != 5 or not suffix.isdigit():
-        raise ValueError("پسوند نام کاربری باید دقیقاً ۵ رقم باشد.")
-    result = f"{base}_{suffix}"
+    if not base or not valid_username(base):
+        raise ValueError("نام اصلی معتبر نیست.")
+    if len(suffix) not in (1, 2, 3) or not suffix.isdigit():
+        raise ValueError("پسوند نام کاربری باید بین ۱ تا ۳ رقم باشد.")
+    result = f"{base}{suffix}"
     if not valid_username(result):
         raise ValueError("نام کاربری نهایی معتبر نیست.")
     return result
