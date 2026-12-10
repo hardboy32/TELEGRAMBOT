@@ -2084,7 +2084,7 @@ def register(app, config):
                 await record_successful_purchase(client, order["user_id"], order_id)
                 cashback_notice = (
                     f"🎁 پاداش خرید به کیف پول شما اضافه شد: {format_price(cashback_amount)} تومان\n"
-                    f"💰 موجودی کیف پول: {format_price(get_wallet_balance(order['user_id']))} تومان\\n"
+                    f"💰 موجودی کیف پول: {format_price(get_wallet_balance(order['user_id']))} تومان\n"
                     if cashback_amount else ""
                 )
                 try:
