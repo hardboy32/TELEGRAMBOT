@@ -47,13 +47,23 @@ class UsernameAvailabilityTests(unittest.IsolatedAsyncioTestCase):
         base = "RIYA2234"
 
         class ControlledAliHapp:
-            async def get_user(self, username):
-                if username == base or len(username) == len(base) + 2:
-                    return {"username": username}
-                raise AliHappError("404 User not found")
+            def __init__(self):
+                self.checked = []
 
-        result = await find_available_username(ControlledAliHapp(), base)
+            async def get_user(self, username):
+                self.checked.append(username)
+                if username == base:
+                    return {"username": username}
+                if len(username) == len(base) + 2:
+                    raise AliHappError("404 User not found")
+                return {"username": username}
+
+        api = ControlledAliHapp()
+        result = await find_available_username(api, base)
         self.assertEqual(len(result) - len(base), 2)
+        self.assertTrue(
+            all(name == base or len(name) == len(base) + 2 for name in api.checked)
+        )
 
 
 
