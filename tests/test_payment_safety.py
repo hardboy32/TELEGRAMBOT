@@ -52,14 +52,14 @@ class SubscriptionQrTests(unittest.TestCase):
 
 
 class UsernameSuffixTests(unittest.TestCase):
-    def test_appends_five_digit_suffix_and_normalizes_case(self):
-        self.assertEqual(append_username_suffix("Pari", "12345"), "pari_12345")
+    def test_appends_exactly_two_digits_and_normalizes_case(self):
+        self.assertEqual(append_username_suffix("Pari", "12"), "pari12")
 
     def test_rejects_base_name_that_would_exceed_panel_limit(self):
         with self.assertRaises(ValueError):
-            append_username_suffix("a" * 27, "12345")
+            append_username_suffix("a" * 31, "12")
 
-    def test_rejects_non_five_digit_suffix(self):
+    def test_rejects_suffix_that_is_not_exactly_two_digits(self):
         with self.assertRaises(ValueError):
             append_username_suffix("pari", "1234")
 
