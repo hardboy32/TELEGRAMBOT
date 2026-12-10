@@ -2083,7 +2083,7 @@ def register(app, config):
                     print(f"Card purchase cashback failed for order #{order_id}: {cashback_error}")
                 await record_successful_purchase(client, order["user_id"], order_id)
                 cashback_notice = (
-                    f"🎁 پاداش خرید به کیف پول شما اضافه شد: {format_price(cashback_amount)} تومان\\n"
+                    f"🎁 پاداش خرید به کیف پول شما اضافه شد: {format_price(cashback_amount)} تومان\n"
                     f"💰 موجودی کیف پول: {format_price(get_wallet_balance(order['user_id']))} تومان\\n"
                     if cashback_amount else ""
                 )
@@ -2110,7 +2110,7 @@ def register(app, config):
                     await query.message.reply_text(
                         f"✅ سرویس سفارش #{order_id} در پنل VPN ساخته و ثبت شد.\n"
                         f"🌍 گروه: {html.escape(group_name)}\n"
-                        f"💾 حجم: {volume_gb}GB",
+                        f"💾 حجم: {volume_gb}GB" + (f"\n🎁 پاداش کیف پول مشتری: {format_price(cashback_amount)} تومان" if cashback_amount else ""),
                         parse_mode=enums.ParseMode.HTML,
                     )
                 except Exception as notify_error:
