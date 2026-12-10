@@ -47,6 +47,50 @@ def extract_user_data(payload):
     return merged
 
 
+async def find_available_username(api, base_username):
+    """Keep the requested username when free; otherwise append 1-3 digits."""
+    base = str(base_username or "").strip()
+    if not base:
+        raise AliHappError("نام کاربری خالی است.")
+
+    async def is_taken(candidate):
+        try:
+            payload = await api.get_user(candidate)
+        except AliHappError as exc:
+            message = str(exc).casefold()
+            if "404" in message or "not found" in message:
+                return False
+            raise
+
+        data = extract_user_data(payload)
+        remote_username = str(data.get("username") or "").strip()
+        if remote_username and remote_username.casefold() != candidate.casefold():
+            raise AliHappError(
+                "پاسخ بررسی نام کاربری از سرویس قابل تشخیص نیست؛ دوباره تلاش کنید."
+            )
+        # Any successful lookup means the name is occupied, even if the
+        # provider omitted the username field. Never risk creating a duplicate.
+        return True
+
+    if not await is_taken(base):
+        return base
+
+    max_suffix_length = min(3, 32 - len(base))
+    for suffix_length in range(1, max_suffix_length + 1):
+        pool_size = 10 ** suffix_length
+        attempt_count = min(pool_size, 10)
+        values = secrets.SystemRandom().sample(range(pool_size), attempt_count)
+        for value in values:
+            suffix = str(value).zfill(suffix_length)
+            candidate = f"{base}{suffix}"
+            if not await is_taken(candidate):
+                return candidate
+
+    raise AliHappError(
+        "نام کاربری اصلی و گزینه‌های جایگزین با حداکثر ۳ رقم همگی موجود هستند؛ لطفاً نام دیگری انتخاب کنید."
+    )
+
+
 def extract_subscription_url(payload):
     """Return a subscription URL from common API response shapes."""
     data = extract_user_data(payload)
