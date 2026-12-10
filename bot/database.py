@@ -2003,9 +2003,9 @@ def create_wallet_order(user_id, service_id, service_name, order_type, username,
 def credit_order_cashback(order_id, created_by=None):
     """Credit the configured purchase cashback once, after a live subscription exists.
 
-    The same percentage used for wallet top-ups applies to successful purchases
-    paid by card or wallet. A linked, non-deleted subscription is required so
-    merely approving a card receipt can never earn cashback.
+    The configured cashback applies only to successful card-paid purchases.
+    Wallet-paid orders are excluded. A linked, non-deleted subscription is
+    required so merely approving a card receipt can never earn cashback.
     """
     conn = get_connection()
     cur = conn.cursor()
@@ -2013,12 +2013,16 @@ def credit_order_cashback(order_id, created_by=None):
     try:
         order = cur.execute(
             """
-            SELECT user_id, status, expected_total, final_price
+            SELECT user_id, status, expected_total, final_price, payment_method
             FROM orders WHERE id = ?
             """,
             (int(order_id),)
         ).fetchone()
-        if not order or str(order["status"]).lower() not in ("approved", "completed"):
+        if (
+            not order
+            or str(order["status"]).lower() not in ("approved", "completed")
+            or str(order["payment_method"] or "card").lower() != "card"
+        ):
             conn.rollback()
             return 0
 
