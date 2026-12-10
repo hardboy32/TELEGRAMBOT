@@ -1552,10 +1552,10 @@ def register(app, config):
 
             base_username = normalize_username(text).lower()
 
-            if not valid_username(base_username):
+            if not valid_username(base_username) or len(base_username) < 6 or len(base_username) > 30:
                 await message.reply_text(
                     "❌ نام کاربری نامعتبر است.\n\n"
-                    "فقط حروف انگلیسی، عدد و _ مجاز است و نام باید بین ۳ تا ۳۲ کاراکتر باشد."
+                    "فقط حروف انگلیسی، عدد و _ مجاز است و نام باید بین ۶ تا ۳۰ کاراکتر باشد."
                 )
                 return
 
@@ -1567,15 +1567,15 @@ def register(app, config):
                 return
 
             try:
-                # First check the exact requested name. Digits are added only
-                # when that exact name already exists in the AliHapp panel.
+                # Keep the exact name when available; only if occupied, try
+                # randomized two-digit suffixes (00-99).
                 username = await find_available_username(alihapp, base_username)
             except AliHappError as exc:
                 print(f"AliHapp username availability check failed: {exc}")
                 error_text = str(exc).casefold()
-                if "حداکثر ۳ رقم" in error_text:
+                if "تمام پسوندهای دورقمی" in error_text:
                     await message.reply_text(
-                        "⚠️ این نام کاربری قبلاً استفاده شده و با افزودن حداکثر ۳ رقم هم نام آزادی پیدا نشد. لطفاً نام دیگری انتخاب کنید."
+                        "⚠️ این نام کاربری قبلاً استفاده شده و تمام حالت‌های افزودن دو رقم هم اشغال هستند. لطفاً نام دیگری انتخاب کنید."
                     )
                 else:
                     await message.reply_text(
