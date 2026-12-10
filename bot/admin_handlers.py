@@ -75,6 +75,7 @@ from bot.database import (
     record_invoice_partial_payment,
     set_setting,
     get_setting,
+    credit_order_cashback,
     get_wallet_balance,
     get_wallet_transactions,
     adjust_wallet_balance,
@@ -2075,7 +2076,17 @@ def register(app, config):
                     subscription_url=subscription_url,
                     config_text=None,
                 )
+                cashback_amount = 0
+                try:
+                    cashback_amount = credit_order_cashback(order_id, created_by=query.from_user.id)
+                except Exception as cashback_error:
+                    print(f"Card purchase cashback failed for order #{order_id}: {cashback_error}")
                 await record_successful_purchase(client, order["user_id"], order_id)
+                cashback_notice = (
+                    f"🎁 پاداش خرید به کیف پول شما اضافه شد: {format_price(cashback_amount)} تومان\\n"
+                    f"💰 موجودی کیف پول: {format_price(get_wallet_balance(order['user_id']))} تومان\\n"
+                    if cashback_amount else ""
+                )
                 try:
                     await client.send_message(
                         order["user_id"],
@@ -2084,6 +2095,7 @@ def register(app, config):
                         f"📦 سرویس: {html.escape(str(order['service_name']))}\n"
                         f"💾 حجم: {volume_gb}GB\n"
                         f"👤 نام کاربری: <code>{html.escape(username)}</code>\n\n"
+                        f"{cashback_notice}"
                         f"🔗 لینک اشتراک:\n{html.escape(str(subscription_url))}",
                         parse_mode=enums.ParseMode.HTML,
                         reply_markup=InlineKeyboardMarkup([
