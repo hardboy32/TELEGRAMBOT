@@ -71,13 +71,13 @@ def normalize_username(username):
 
 
 def append_username_suffix(username, suffix):
-    """Append a short numeric suffix without changing the requested base name."""
+    """Append exactly two numeric digits to a username."""
     base = normalize_username(username).lower()
     suffix = str(suffix)
     if not base or not valid_username(base):
         raise ValueError("نام اصلی معتبر نیست.")
-    if len(suffix) not in (1, 2, 3) or not suffix.isdigit():
-        raise ValueError("پسوند نام کاربری باید بین ۱ تا ۳ رقم باشد.")
+    if len(suffix) != 2 or not suffix.isdigit():
+        raise ValueError("پسوند نام کاربری باید دقیقاً ۲ رقم باشد.")
     result = f"{base}{suffix}"
     if not valid_username(result):
         raise ValueError("نام کاربری نهایی معتبر نیست.")
