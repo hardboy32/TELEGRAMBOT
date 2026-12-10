@@ -45,7 +45,6 @@ from bot.helpers import (
     referral_link,
     normalize_username,
     valid_username,
-    append_username_suffix,
     format_price,
     format_jalali_datetime
 )
@@ -1553,11 +1552,10 @@ def register(app, config):
 
             base_username = normalize_username(text).lower()
 
-            if not valid_username(base_username) or len(base_username) > 26:
+            if not valid_username(base_username):
                 await message.reply_text(
                     "❌ نام کاربری نامعتبر است.\n\n"
-                    "فقط حروف انگلیسی، عدد و _ مجاز است.\n"
-                    "نام اصلی باید بین ۳ تا ۲۶ کاراکتر باشد؛ ربات یک آندرلاین و ۵ رقم تصادفی به آن اضافه می‌کند."
+                    "فقط حروف انگلیسی، عدد و _ مجاز است و نام باید بین ۳ تا ۳۲ کاراکتر باشد."
                 )
                 return
 
@@ -1568,38 +1566,26 @@ def register(app, config):
                 )
                 return
 
-            username = None
-            for _ in range(12):
-                suffix = f"{secrets.randbelow(90000) + 10000:05d}"
-                candidate = append_username_suffix(base_username, suffix)
-                try:
-                    remote_payload = await alihapp.get_user(candidate)
-                    remote_user = extract_user_data(remote_payload)
-                    if str(remote_user.get("username") or "").lower() == candidate.lower():
-                        continue
-                    raise AliHappError(
-                        "پاسخ بررسی نام کاربری از سرویس قابل تشخیص نیست؛ دوباره تلاش کنید."
+            try:
+                # First check the exact requested name. Digits are added only
+                # when that exact name already exists in the AliHapp panel.
+                username = await find_available_username(alihapp, base_username)
+            except AliHappError as exc:
+                print(f"AliHapp username availability check failed: {exc}")
+                error_text = str(exc).casefold()
+                if "حداکثر ۳ رقم" in error_text:
+                    await message.reply_text(
+                        "⚠️ این نام کاربری قبلاً استفاده شده و با افزودن حداکثر ۳ رقم هم نام آزادی پیدا نشد. لطفاً نام دیگری انتخاب کنید."
                     )
-                except AliHappError as exc:
-                    error_text = str(exc).lower()
-                    if "404" in error_text or "not found" in error_text:
-                        username = candidate
-                        break
+                else:
                     await message.reply_text(
                         "⚠️ امکان بررسی یکتابودن نام کاربری در سرویس وجود ندارد. کمی بعد دوباره تلاش کنید."
                     )
-                    print(f"AliHapp username availability check failed: {exc}")
-                    return
-                except Exception as exc:
-                    print(f"AliHapp username availability check failed: {exc}")
-                    await message.reply_text(
-                        "⚠️ ارتباط با سرویس برای بررسی نام کاربری برقرار نشد. کمی بعد دوباره تلاش کنید."
-                    )
-                    return
-
-            if not username:
+                return
+            except Exception as exc:
+                print(f"AliHapp username availability check failed: {exc}")
                 await message.reply_text(
-                    "⚠️ نتوانستیم نام کاربری یکتایی بسازیم. لطفاً یک نام دیگر انتخاب کنید."
+                    "⚠️ ارتباط با سرویس برای بررسی نام کاربری برقرار نشد. کمی بعد دوباره تلاش کنید."
                 )
                 return
 
