@@ -188,7 +188,7 @@ def _wallet_home_text(balance):
     return (
         "💰 کیف پول Hermes\n\n"
         f"💵 موجودی قابل استفاده: <b>{format_price(balance)} تومان</b>\n\n"
-        f"🎁 پاداش شارژ و خرید: {_wallet_bonus_percent()}٪ مبلغ شارژ پس از تأیید پرداخت و مبلغ خرید پس از فعال‌سازی موفق سرویس به کیف پول اضافه می‌شود.\\n\\n"
+        f"🎁 پاداش شارژ و خرید: {_wallet_bonus_percent()}٪ مبلغ شارژ پس از تأیید پرداخت و مبلغ خرید پس از فعال‌سازی موفق سرویس به کیف پول اضافه می‌شود.\n\n"
         "برای مشاهده گردش مالی و جزئیات هر پرداخت، بخش تراکنش‌ها را باز کنید."
     )
 
@@ -438,7 +438,7 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
             print(f"Wallet purchase cashback failed for order #{order_id}: {cashback_error}")
         await record_successful_purchase(client, user_id, order_id)
         cashback_notice = (
-            f"🎁 پاداش خرید به کیف پول شما اضافه شد: {format_price(cashback_amount)} تومان\\n"
+            f"🎁 پاداش خرید به کیف پول شما اضافه شد: {format_price(cashback_amount)} تومان\n"
             f"💰 موجودی کیف پول: {format_price(get_wallet_balance(user_id))} تومان\\n"
             if cashback_amount else ""
         )
