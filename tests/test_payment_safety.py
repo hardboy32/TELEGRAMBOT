@@ -28,6 +28,9 @@ class UserMessageTests(unittest.TestCase):
         self.assertIn("💸 مبلغ تخفیف: 135,000 تومان", lines)
         self.assertIn("✅ مبلغ قابل پرداخت: 765,000 تومان", lines)
         self.assertNotIn("💵 مبلغ کل: 900,000 تومان", lines)
+        regular_lines = custom_volume_quote_lines(200, 4500, 0)
+        self.assertIn("✅ مبلغ قابل پرداخت: 900,000 تومان", regular_lines)
+        self.assertFalse(any("تخفیف" in line for line in regular_lines))
 
     def test_order_preview_instructions_match_payment_method_buttons(self):
         service = {"id": 1, "name": "Test", "volume_gb": 10, "price": 70000}
