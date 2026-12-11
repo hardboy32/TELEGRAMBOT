@@ -30,6 +30,26 @@ def payment(card, name):
     )
 
 
+def custom_volume_quote_lines(volume_gb, unit_price, discount):
+    """Build the single source of truth for custom-volume price previews."""
+    volume_gb = int(volume_gb)
+    unit_price = int(unit_price)
+    total = volume_gb * unit_price
+    discount_amount, final_price = calc(total, discount)
+    lines = [
+        f"📦 حجم انتخابی: {volume_gb}GB",
+        f"💰 قیمت هر گیگ: {unit_price:,} تومان",
+        f"💵 قیمت اصلی: {total:,} تومان",
+    ]
+    if int(discount or 0) > 0:
+        lines.extend([
+            f"🤝 تخفیف: {int(discount)}٪",
+            f"💸 مبلغ تخفیف: {discount_amount:,} تومان",
+        ])
+    lines.append(f"✅ مبلغ قابل پرداخت: {final_price:,} تومان")
+    return lines
+
+
 def order_text(service, username, discount, final_price, order_type="buy", coupon=None):
     if order_type == "renew":
         title = "🔄 تمدید سرویس"
