@@ -159,6 +159,7 @@ from bot.messages import (
     join_required,
     payment,
     order_text,
+    custom_volume_quote_lines,
     order_created,
     receipt_received,
     no_services
@@ -1371,16 +1372,9 @@ def register(app, config):
                         state.pop("coupon", None)
                 state["discount"] = discount
                 state["coupon"] = coupon
-                discount_amount, final_price = calc(total, discount)
-                price_lines = [
-                    f"📦 حجم انتخابی: {volume_gb}GB",
-                    f"💰 قیمت هر گیگ: {format_price(unit_price)} تومان",
-                    f"💵 قیمت اصلی: {format_price(total)} تومان",
-                ]
-                if discount:
-                    price_lines.append(f"🤝 تخفیف: {discount}٪")
-                    price_lines.append(f"💸 مبلغ تخفیف: {format_price(discount_amount)} تومان")
-                price_lines.append(f"✅ مبلغ قابل پرداخت: {format_price(final_price)} تومان")
+                price_lines = custom_volume_quote_lines(
+                    volume_gb, unit_price, discount
+                )
                 user_states[user_id] = state
                 await message.reply_text(
                     "\n".join(price_lines) + "\n\n👤 حالا نام کاربری دلخواه خود را ارسال کنید (بدون @):",
