@@ -1358,8 +1358,32 @@ def register(app, config):
                 user_states[user_id] = state
                 await message.reply_text(order_text(service, state.get("username"), discount, final_price, "renew", coupon=state.get("coupon")), reply_markup=confirm_order_keyboard())
             else:
+                discount = int(state.get("discount", 0) or 0)
+                if is_partner(user_id):
+                    discount = max(discount, 15)
+                coupon = state.get("coupon")
+                if coupon:
+                    coupon_obj = get_coupon(coupon)
+                    if coupon_obj:
+                        discount = max(discount, int(coupon_obj["percent"]))
+                    else:
+                        coupon = None
+                        state.pop("coupon", None)
+                state["discount"] = discount
+                state["coupon"] = coupon
+                discount_amount, final_price = calc(total, discount)
+                price_lines = [
+                    f"📦 حجم انتخابی: {volume_gb}GB",
+                    f"💰 قیمت هر گیگ: {format_price(unit_price)} تومان",
+                    f"💵 قیمت اصلی: {format_price(total)} تومان",
+                ]
+                if discount:
+                    price_lines.append(f"🤝 تخفیف: {discount}٪")
+                    price_lines.append(f"💸 مبلغ تخفیف: {format_price(discount_amount)} تومان")
+                price_lines.append(f"✅ مبلغ قابل پرداخت: {format_price(final_price)} تومان")
+                user_states[user_id] = state
                 await message.reply_text(
-                    f"📦 حجم انتخابی: {volume_gb}GB\n💰 قیمت هر گیگ: {format_price(unit_price)} تومان\n💵 مبلغ کل: {format_price(total)} تومان\n\n👤 حالا نام کاربری دلخواه خود را ارسال کنید (بدون @):",
+                    "\\n".join(price_lines) + "\\n\\n👤 حالا نام کاربری دلخواه خود را ارسال کنید (بدون @):",
                     reply_markup=payment_reply_keyboard(admin(user_id, config))
                 )
             return
