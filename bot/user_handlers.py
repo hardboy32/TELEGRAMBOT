@@ -1383,7 +1383,7 @@ def register(app, config):
                 price_lines.append(f"✅ مبلغ قابل پرداخت: {format_price(final_price)} تومان")
                 user_states[user_id] = state
                 await message.reply_text(
-                    "\\n".join(price_lines) + "\\n\\n👤 حالا نام کاربری دلخواه خود را ارسال کنید (بدون @):",
+                    "\n".join(price_lines) + "\n\n👤 حالا نام کاربری دلخواه خود را ارسال کنید (بدون @):",
                     reply_markup=payment_reply_keyboard(admin(user_id, config))
                 )
             return
