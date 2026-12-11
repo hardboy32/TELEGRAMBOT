@@ -1,5 +1,7 @@
 import html
 
+from bot.helpers import calc
+
 
 def welcome(name):
     return (
