@@ -9,7 +9,7 @@ from bot.alihapp import (
     AliHappClient, extract_user_data, extract_subscription_url
 )
 from bot.helpers import append_username_suffix, format_jalali_datetime, calc
-from bot.messages import order_text, payment
+from bot.messages import custom_volume_quote_lines, order_text, payment
 
 
 class JalaliDateTests(unittest.TestCase):
@@ -21,6 +21,14 @@ class JalaliDateTests(unittest.TestCase):
 
 
 class UserMessageTests(unittest.TestCase):
+    def test_custom_volume_preview_shows_partner_discount_before_username(self):
+        lines = custom_volume_quote_lines(200, 4500, 15)
+        self.assertIn("💵 قیمت اصلی: 900,000 تومان", lines)
+        self.assertIn("🤝 تخفیف: 15٪", lines)
+        self.assertIn("💸 مبلغ تخفیف: 135,000 تومان", lines)
+        self.assertIn("✅ مبلغ قابل پرداخت: 765,000 تومان", lines)
+        self.assertNotIn("💵 مبلغ کل: 900,000 تومان", lines)
+
     def test_order_preview_instructions_match_payment_method_buttons(self):
         service = {"id": 1, "name": "Test", "volume_gb": 10, "price": 70000}
         purchase_text = order_text(service, "user_12345", 0, 70000, "buy")
