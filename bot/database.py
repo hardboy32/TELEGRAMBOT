@@ -2436,44 +2436,89 @@ def get_user_financial_summary(user_id):
     return {key: int(value or 0) for key, value in result.items()}
 
 
-def get_user_financial_history(user_id, limit=8, offset=0):
-    """Compact financial history: one visible row per order/invoice, no ledger duplicates."""
+def get_user_financial_history(user_id, limit=10, offset=0):
+    """Return one row per business event, folding related wallet entries into it."""
     conn = get_connection()
     rows = conn.execute("""
         SELECT * FROM (
             SELECT
-                id, 'order' AS entry_type, COALESCE(created_at, '') AS occurred_at,
-                COALESCE(service_name, 'سفارش') AS title,
-                MAX(0, COALESCE(expected_total, final_price, 0)) AS amount,
-                COALESCE(status, '') AS status,
-                COALESCE(payment_method, 'card') AS method,
-                id AS reference_id
-            FROM orders WHERE user_id = ?
+                o.id, 'order' AS entry_type,
+                COALESCE(o.created_at, '') AS occurred_at,
+                COALESCE(o.service_name, 'سفارش') AS title,
+                MAX(0, COALESCE(o.expected_total, o.final_price, 0)) AS amount,
+                COALESCE(o.status, '') AS status,
+                COALESCE(o.payment_method, 'card') AS method,
+                o.id AS reference_id,
+                COALESCE((
+                    SELECT SUM(w.amount) FROM wallet_transactions w
+                    WHERE w.user_id = o.user_id AND w.reference_type = 'order'
+                      AND w.reference_id = o.id AND w.transaction_type = 'cashback'
+                ), 0) AS cashback_amount,
+                COALESCE((
+                    SELECT SUM(w.amount) FROM wallet_transactions w
+                    WHERE w.user_id = o.user_id AND w.reference_type = 'order'
+                      AND w.reference_id = o.id AND w.transaction_type = 'refund'
+                ), 0) AS refund_amount,
+                0 AS topup_amount,
+                0 AS bonus_amount
+            FROM orders o WHERE o.user_id = ?
 
             UNION ALL
 
             SELECT
-                id, 'invoice' AS entry_type, COALESCE(created_at, '') AS occurred_at,
-                COALESCE(title, 'فاکتور') AS title,
-                MAX(0, COALESCE(paid_amount, total_amount, 0)) AS amount,
-                COALESCE(status, '') AS status,
-                COALESCE(invoice_type, 'payment') AS method,
-                id AS reference_id
-            FROM invoices WHERE user_id = ?
+                i.id, 'invoice' AS entry_type,
+                COALESCE(i.paid_at, i.created_at, '') AS occurred_at,
+                COALESCE(i.title, 'فاکتور') AS title,
+                CASE
+                    WHEN i.invoice_type = 'wallet_topup' THEN
+                        CASE WHEN i.status = 'paid'
+                            THEN COALESCE(NULLIF((
+                                SELECT SUM(w.amount) FROM wallet_transactions w
+                                WHERE w.user_id = i.user_id AND w.reference_type = 'invoice'
+                                  AND w.reference_id = i.id AND w.transaction_type = 'topup'
+                            ), 0), i.base_amount, i.total_amount)
+                            ELSE COALESCE(NULLIF(i.paid_amount, 0), 0)
+                        END
+                    ELSE COALESCE(NULLIF(i.paid_amount, 0),
+                        CASE WHEN i.status = 'paid' THEN i.total_amount ELSE 0 END)
+                END AS amount,
+                COALESCE(i.status, '') AS status,
+                COALESCE(i.invoice_type, 'payment') AS method,
+                i.id AS reference_id,
+                0 AS cashback_amount,
+                0 AS refund_amount,
+                COALESCE((
+                    SELECT SUM(w.amount) FROM wallet_transactions w
+                    WHERE w.user_id = i.user_id AND w.reference_type = 'invoice'
+                      AND w.reference_id = i.id AND w.transaction_type = 'topup'
+                ), 0) AS topup_amount,
+                COALESCE((
+                    SELECT SUM(w.amount) FROM wallet_transactions w
+                    WHERE w.user_id = i.user_id AND w.reference_type = 'invoice'
+                      AND w.reference_id = i.id AND w.transaction_type = 'bonus'
+                ), 0) AS bonus_amount
+            FROM invoices i WHERE i.user_id = ?
 
             UNION ALL
 
             SELECT
-                id, 'wallet' AS entry_type, COALESCE(created_at, '') AS occurred_at,
-                COALESCE(description, 'تراکنش کیف پول') AS title,
-                amount, COALESCE(transaction_type, '') AS status,
-                COALESCE(reference_type, '') AS method,
-                COALESCE(reference_id, 0) AS reference_id
-            FROM wallet_transactions
-            WHERE user_id = ?
+                w.id, 'wallet' AS entry_type, COALESCE(w.created_at, '') AS occurred_at,
+                COALESCE(w.description, 'تراکنش کیف پول') AS title,
+                w.amount, COALESCE(w.transaction_type, '') AS status,
+                COALESCE(w.reference_type, '') AS method,
+                COALESCE(w.reference_id, 0) AS reference_id,
+                0 AS cashback_amount,
+                0 AS refund_amount,
+                0 AS topup_amount,
+                0 AS bonus_amount
+            FROM wallet_transactions w
+            WHERE w.user_id = ?
               AND NOT (
-                  (reference_type = 'order' AND transaction_type = 'debit')
-                  OR (reference_type = 'invoice' AND transaction_type IN ('topup', 'bonus'))
+                  (w.reference_type = 'order'
+                   AND w.transaction_type IN ('debit', 'cashback', 'refund'))
+                  OR
+                  (w.reference_type = 'invoice'
+                   AND w.transaction_type IN ('topup', 'bonus'))
               )
         )
         ORDER BY occurred_at DESC, entry_type ASC, id DESC
@@ -2490,8 +2535,11 @@ def get_user_financial_history(user_id, limit=8, offset=0):
             (SELECT COUNT(*) FROM wallet_transactions
              WHERE user_id = ?
                AND NOT (
-                   (reference_type = 'order' AND transaction_type = 'debit')
-                   OR (reference_type = 'invoice' AND transaction_type IN ('topup', 'bonus'))
+                   (reference_type = 'order'
+                    AND transaction_type IN ('debit', 'cashback', 'refund'))
+                   OR
+                   (reference_type = 'invoice'
+                    AND transaction_type IN ('topup', 'bonus'))
                )) AS total
     """, (int(user_id), int(user_id), int(user_id))).fetchone()
     conn.close()

@@ -207,6 +207,47 @@ class PaymentSafetyTests(unittest.TestCase):
             other_user_invoice, "archived-file-4", "telegram-photo-unique-2"
         ))
 
+    def test_financial_history_folds_order_cashback_and_topup_bonus_into_parent_rows(self):
+        topup_id = database.create_wallet_topup_invoice(100, 100000)
+        database.set_invoice_receipt(topup_id, "topup-receipt")
+        self.assertTrue(database.mark_invoice_paid(topup_id, created_by=9))
+
+        card_order = self._order()
+        database.set_receipt(card_order, "card-receipt")
+        self.assertTrue(database.approve_order(card_order))
+        database.save_subscription(
+            user_id=100, order_id=card_order, service_name="Card package",
+            username="customer", subscription_url="https://example.invalid/card",
+            config_text=None
+        )
+        self.assertEqual(database.credit_order_cashback(card_order), 100)
+
+        database.adjust_wallet_balance(100, 100000, "Wallet test funding", 9)
+        wallet_order = database.create_wallet_order(
+            user_id=100, service_id=None, service_name="Wallet package",
+            order_type="buy", username="customer", original_price=50000,
+            discount_percent=0, final_price=50000, volume_gb=10
+        )
+
+        history, total = database.get_user_financial_history(100, limit=10)
+        self.assertEqual(total, 4)
+        rows_by_type = {}
+        for item in history:
+            rows_by_type.setdefault(item["entry_type"], []).append(item)
+
+        self.assertEqual(len(rows_by_type["invoice"]), 1)
+        self.assertEqual(rows_by_type["invoice"][0]["method"], "wallet_topup")
+        self.assertEqual(int(rows_by_type["invoice"][0]["amount"]), 100000)
+        self.assertEqual(int(rows_by_type["invoice"][0]["bonus_amount"]), 10000)
+
+        orders = rows_by_type["order"]
+        card_row = next(item for item in orders if int(item["id"]) == card_order)
+        wallet_row = next(item for item in orders if int(item["id"]) == wallet_order)
+        self.assertEqual(int(card_row["cashback_amount"]), 100)
+        self.assertEqual(int(wallet_row["cashback_amount"]), 0)
+        self.assertEqual(int(wallet_row["amount"]), 50000)
+        self.assertEqual(len(rows_by_type["wallet"]), 1)  # Manual funding only.
+
     def test_purchase_cashback_is_not_given_without_a_live_subscription(self):
         order_id = self._order()
         self.assertTrue(database.set_receipt(order_id, "card-receipt"))

@@ -2958,72 +2958,106 @@ def register(app, config):
             await query.answer("کاربر پیدا نشد.", show_alert=True)
             return
 
+        page_size = 10
         summary = get_user_financial_summary(target_id)
-        entries, total_entries = get_user_financial_history(target_id, limit=8, offset=offset)
+        entries, total_entries = get_user_financial_history(
+            target_id, limit=page_size, offset=offset
+        )
         user_name = html.escape(str(user.get("first_name") or user.get("username") or target_id))
+        history_from = offset + 1 if total_entries else 0
+        history_to = min(offset + len(entries), total_entries)
+
         lines = [
-            f"📊 <b>گزارش مالی: {user_name}</b>  |  <code>{target_id}</code>",
+            f"📊 <b>گزارش مالی کاربر</b>",
+            f"👤 {user_name}  |  <code>{target_id}</code>",
             "",
-            f"💳 پرداخت مستقیم: <b>{format_price(summary['total_external_paid'])} تومان</b> "
-            f"(کارت‌به‌کارت {format_price(summary['card_order_total'])} + "
-            f"فاکتور {format_price(summary['invoice_paid_total'])})",
-            f"🛒 سفارش: {summary['order_count']} (در انتظار {summary['pending_orders']})"
-            f"  |  فاکتور: {summary['invoice_count']} (تسویه {summary['paid_invoice_count']})",
-            f"💰 کیف پول: موجودی <b>{format_price(summary['balance'])}</b> "
-            f"| شارژ {format_price(summary['topup_total'])} "
-            f"| خرج {format_price(summary['wallet_spent'])} "
-            f"| برگشت {format_price(summary['refunds_total'])} تومان",
-            f"🎁 پاداش: خرید {format_price(summary['cashback_total'])} "
-            f"| هدیه شارژ {format_price(summary['topup_bonus_total'])} "
-            f"| مجموع <b>{format_price(summary['total_rewards'])}</b> "
-            f"| تخفیف {format_price(summary['discount_total'])} تومان",
+            f"💳 <b>پرداخت مستقیم:</b> {format_price(summary['total_external_paid'])} تومان",
+            f"   کارت‌به‌کارت: {format_price(summary['card_order_total'])}  |  فاکتورها: {format_price(summary['invoice_paid_total'])}",
+            f"🛒 <b>سفارش‌ها:</b> {summary['order_count']} (در انتظار: {summary['pending_orders']})"
+            f"   |   <b>فاکتورها:</b> {summary['invoice_count']} (تسویه: {summary['paid_invoice_count']})",
             "",
-            f"📚 <b>سوابق ({offset + 1 if total_entries else 0}-"
-            f"{min(offset + len(entries), total_entries)} از {total_entries})</b>",
+            f"💰 <b>کیف پول:</b> {format_price(summary['balance'])} تومان",
+            f"   شارژ: {format_price(summary['topup_total'])}  |  خرید: {format_price(summary['wallet_spent'])}"
+            f"  |  برگشت: {format_price(summary['refunds_total'])}",
+            f"🎁 <b>پاداش کل:</b> {format_price(summary['total_rewards'])} تومان",
+            f"   پاداش خرید: {format_price(summary['cashback_total'])}  |  هدیه شارژ: {format_price(summary['topup_bonus_total'])}",
+            f"🏷️ <b>مجموع تخفیف‌ها:</b> {format_price(summary['discount_total'])} تومان",
+            "",
+            f"📜 <b>سوابق مالی ({history_from} تا {history_to} از {total_entries})</b>",
         ]
+
         if not entries:
-            lines.append("سابقه‌ای ثبت نشده است.")
+            lines.append("هنوز سابقه مالی ثبت نشده است.")
         else:
             for index, item in enumerate(entries, start=offset + 1):
                 entry_type = item.get("entry_type")
                 amount = int(item.get("amount") or 0)
-                status = str(item.get("status") or "")
-                stamp = html.escape(str(format_jalali_datetime(item.get("occurred_at"))))
+                status = str(item.get("status") or "").lower()
                 title = html.escape(str(item.get("title") or "—"))
-                if entry_type == "wallet":
+                stamp = html.escape(str(format_jalali_datetime(item.get("occurred_at"))))
+
+                if entry_type == "order":
+                    method = "کیف پول" if item.get("method") == "wallet" else "کارت‌به‌کارت"
+                    state_label = {
+                        "pending": "در انتظار پرداخت",
+                        "approved": "انجام‌شده",
+                        "completed": "انجام‌شده",
+                        "refunded": "برگشت وجه",
+                        "rejected": "ردشده",
+                    }.get(status, "نامشخص")
+                    extras = []
+                    cashback = int(item.get("cashback_amount") or 0)
+                    refund = int(item.get("refund_amount") or 0)
+                    if cashback:
+                        extras.append(f"پاداش {format_price(cashback)}")
+                    if refund:
+                        extras.append(f"برگشت {format_price(refund)}")
+                    extra_text = f"  |  {'، '.join(extras)}" if extras else ""
+                    lines.append(
+                        f"{index}. 🛒 <b>{title}</b> — {format_price(amount)} تومان"
+                        f"  |  {method}  |  {state_label}{extra_text}\n"
+                        f"   <i>{stamp}</i>"
+                    )
+                elif entry_type == "invoice":
+                    state_label = "تسویه‌شده" if status == "paid" else "در انتظار" if status == "pending" else status
+                    if item.get("method") == "wallet_topup":
+                        topup = int(item.get("topup_amount") or amount)
+                        bonus = int(item.get("bonus_amount") or 0)
+                        detail = f"شارژ {format_price(topup)}"
+                        if bonus:
+                            detail += f" + هدیه {format_price(bonus)}"
+                        lines.append(
+                            f"{index}. 💰 <b>شارژ کیف پول</b> — {detail} تومان"
+                            f"  |  {state_label}\n   <i>{stamp}</i>"
+                        )
+                    else:
+                        lines.append(
+                            f"{index}. 🧾 <b>{title}</b> — {format_price(amount)} تومان"
+                            f"  |  {state_label}\n   <i>{stamp}</i>"
+                        )
+                else:
                     sign = "+" if amount > 0 else "−" if amount < 0 else ""
-                    label = {
-                        "refund": "برگشت وجه",
+                    wallet_label = {
                         "cashback": "پاداش خرید",
+                        "refund": "برگشت وجه",
                         "admin_adjustment": "اصلاح موجودی",
+                        "topup": "شارژ کیف پول",
+                        "bonus": "هدیه شارژ",
                     }.get(status, "تراکنش کیف پول")
                     lines.append(
-                        f"{index}. 💰 {label} | {title}: "
-                        f"<b>{sign}{format_price(abs(amount))} تومان</b> · {stamp}"
-                    )
-                elif entry_type == "order":
-                    method = "کیف پول" if item.get("method") == "wallet" else "کارت‌به‌کارت"
-                    state = "در انتظار" if status == "pending" else "ردشده" if status == "rejected" else "تکمیل"
-                    lines.append(
-                        f"{index}. 🛒 {title} | <b>{format_price(amount)} تومان</b> "
-                        f"| {method} · {state} · {stamp}"
-                    )
-                else:
-                    state = "تسویه" if status == "paid" else "در انتظار" if status == "pending" else status
-                    lines.append(
-                        f"{index}. 🧾 {title} | <b>{format_price(amount)} تومان</b> "
-                        f"| {state} · {stamp}"
+                        f"{index}. 💰 <b>{wallet_label}</b> — {sign}{format_price(abs(amount))} تومان"
+                        f"\n   {title}  |  <i>{stamp}</i>"
                     )
 
         rows = []
         navigation = []
         if offset > 0:
             navigation.append(InlineKeyboardButton(
-                "⬅️ قبلی", callback_data=f"admin_ufin_{target_id}_{max(0, offset - 8)}"
+                "⬅️ قبلی", callback_data=f"admin_ufin_{target_id}_{max(0, offset - page_size)}"
             ))
-        if offset + 8 < total_entries:
+        if offset + page_size < total_entries:
             navigation.append(InlineKeyboardButton(
-                "بعدی ➡️", callback_data=f"admin_ufin_{target_id}_{offset + 8}"
+                "بعدی ➡️", callback_data=f"admin_ufin_{target_id}_{offset + page_size}"
             ))
         if navigation:
             rows.append(navigation)

@@ -76,15 +76,16 @@ class FinancialSettingsTests(unittest.TestCase):
         self.assertEqual(summary["invoice_paid_total"], 70000)
         self.assertEqual(summary["balance"], 150000)
         entries, total = database.get_user_financial_history(100, limit=2, offset=0)
-        # The visible history groups wallet debits with their orders and
-        # invoice payments/top-up ledger rows with their parent invoice.
+        # One visible row per business event; the wallet debit is folded into
+        # the order and the invoice payment into its invoice.
         self.assertEqual(total, 3)
         self.assertEqual(len(entries), 2)
         all_entries, total_again = database.get_user_financial_history(100, limit=10)
         self.assertEqual(total_again, 3)
         self.assertEqual({entry["entry_type"] for entry in all_entries}, {"wallet", "order", "invoice"})
-        self.assertEqual(sum(1 for entry in all_entries if entry["entry_type"] == "order"), 1)
-        self.assertEqual(sum(1 for entry in all_entries if entry["entry_type"] == "invoice"), 1)
+        wallet_order = next(entry for entry in all_entries if entry["entry_type"] == "order")
+        self.assertEqual(wallet_order["method"], "wallet")
+        self.assertEqual(int(wallet_order["amount"]), 50000)
 
 
 if __name__ == "__main__":
