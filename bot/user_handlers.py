@@ -32,7 +32,8 @@ from bot.database import (
     get_wallet_transactions,
     create_wallet_order,
     refund_wallet_order,
-    is_partner,
+    get_wallet_bonus_percent,
+    get_partner_discount_percent,
     save_subscription,
     get_subscription_by_order,
     claim_free_test, complete_free_test, release_free_test_claim,
@@ -177,18 +178,24 @@ invoice_receipt_targets = PersistentStateMap("user_invoice_receipt_targets", ttl
 
 
 def _wallet_bonus_percent():
-    try:
-        value = int(get_setting("wallet_bonus_percent", "10"))
-    except (TypeError, ValueError):
-        value = 10
-    return max(0, min(100, value))
+    return get_wallet_bonus_percent()
+
+
+def _partner_discount_percent(user_id):
+    return get_partner_discount_percent(user_id)
 
 
 def _wallet_home_text(balance):
+    bonus_percent = _wallet_bonus_percent()
+    bonus_text = (
+        f"🎁 پاداش شارژ کیف پول و خرید کارت‌به‌کارت: {bonus_percent}٪ پس از تأیید پرداخت/فعال‌سازی موفق به کیف پول اضافه می‌شود. خرید با موجودی کیف پول شامل پاداش نیست."
+        if bonus_percent > 0
+        else "🎁 پاداش شارژ و بازگشت وجه کیف پول در حال حاضر غیرفعال است."
+    )
     return (
         "💰 کیف پول Hermes\n\n"
         f"💵 موجودی قابل استفاده: <b>{format_price(balance)} تومان</b>\n\n"
-        f"🎁 هدیه شارژ کیف پول و خرید کارت‌به‌کارت: {_wallet_bonus_percent()}٪ پس از تأیید پرداخت/فعال‌سازی موفق به کیف پول اضافه می‌شود. خرید با موجودی کیف پول شامل هدیه نیست.\n\n"
+        f"{bonus_text}\n\n"
         "برای مشاهده گردش مالی و جزئیات هر پرداخت، بخش تراکنش‌ها را باز کنید."
     )
 
@@ -350,13 +357,12 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
         return
     discount = int(state.get("discount") or 0)
     coupon = state.get("coupon")
-    if is_partner(user_id):
-        discount = max(discount, 15)
+    discount = max(discount, _partner_discount_percent(user_id))
     if coupon:
         coupon_obj = get_coupon(coupon)
         if not coupon_obj:
             coupon = None
-            discount = 15 if is_partner(user_id) else 0
+            discount = _partner_discount_percent(user_id)
         else:
             discount = max(discount, int(coupon_obj["percent"]))
     _, final_price = calc(service["price"], discount)
@@ -718,7 +724,7 @@ def register(app, config):
                 "step": "pick_service",
                 "services_map": services_map,
                 "order_type": "buy",
-                "discount": 15 if is_partner(user_id) else 0
+                "discount": _partner_discount_percent(user_id)
             }
 
             if prev.get("coupon"):
@@ -1129,7 +1135,7 @@ def register(app, config):
                 user_states.pop(user_id, None)
                 return
 
-            discount = 15 if is_partner(user_id) else 0
+            discount = _partner_discount_percent(user_id)
             coupon = None
 
             saved = user_states.get(user_id) or {}
@@ -1152,10 +1158,10 @@ def register(app, config):
                 new_state["coupon"] = state["coupon"]
                 new_state["discount"] = max(
                     int(state.get("discount", 0) or 0),
-                    15 if is_partner(user_id) else 0
+                    _partner_discount_percent(user_id)
                 )
-            elif is_partner(user_id):
-                new_state["discount"] = 15
+            elif _partner_discount_percent(user_id):
+                new_state["discount"] = _partner_discount_percent(user_id)
 
             # اگر از تمدید آمده و نام کاربری از قبل هست، مستقیم برو تأیید
             if state.get("username") and state.get("order_type") == "renew":
@@ -1186,7 +1192,7 @@ def register(app, config):
             await message.reply_text(
                 f"📦 سرویس: {service['name']}\n"
                 f"💾 حجم: {service['volume_gb']}GB\n"
-                f"💰 قیمت: {format_price(calc(service['price'], new_state.get('discount', 0))[1])} تومان" + ("\n🤝 تخفیف همکار: ۱۵٪" if new_state.get("discount") else "") + "\n"
+                f"💰 قیمت: {format_price(calc(service['price'], new_state.get('discount', 0))[1])} تومان" + (f"\n🤝 تخفیف همکار: {int(new_state.get('discount') or 0)}٪" if new_state.get("discount") else "") + "\n"
 
                 "👤 حالا نام کاربری دلخواه خود را ارسال کنید:\n"
                 "(بدون @ — یا «❌ لغو سفارش»)",
@@ -1244,7 +1250,7 @@ def register(app, config):
                 "username": username,
                 "subscription_id": sub["id"],
                 "services_map": services_map,
-                "discount": 15 if is_partner(user_id) else 0
+                "discount": _partner_discount_percent(user_id)
             }
             await message.reply_text(
                 f"✅ اشتراک انتخاب‌شده: @{username}\n\n"
@@ -1321,7 +1327,9 @@ def register(app, config):
             await message.reply_text(
                 f"💰 درخواست شارژ کیف پول #{invoice_id} ثبت شد.\n"
                 f"مبلغ واریزی: {format_price(amount)} تومان\n"
-                f"🎁 هدیه پس از تأیید پرداخت ({_wallet_bonus_percent()}٪): {format_price(amount * _wallet_bonus_percent() // 100)} تومان\n\n"
+                (f"🎁 هدیه پس از تأیید پرداخت ({_wallet_bonus_percent()}٪): {format_price(amount * _wallet_bonus_percent() // 100)} تومان\n\n"
+                 if _wallet_bonus_percent() > 0
+                 else "🎁 هدیه شارژ کیف پول در حال حاضر غیرفعال است.\n\n")
                 f"💳 شماره کارت: {config.get('payment_card', 'YOUR_CARD')}\n"
                 f"👤 صاحب کارت: {config.get('payment_name', 'CARD_OWNER')}\n\n"
                 "پس از واریز، دکمه زیر را بزنید و عکس رسید را ارسال کنید. "
@@ -1347,8 +1355,9 @@ def register(app, config):
                 return
             total = volume_gb * unit_price
             service = {"id": None, "name": f"حجم دلخواه {volume_gb}GB", "volume_gb": volume_gb, "price": total}
-            if is_partner(user_id):
-                state["discount"] = max(int(state.get("discount", 0) or 0), 15)
+            partner_percent = _partner_discount_percent(user_id)
+            if partner_percent:
+                state["discount"] = max(int(state.get("discount", 0) or 0), partner_percent)
             state.update({"volume_gb": volume_gb, "unit_price": unit_price, "total_price": total, "service_name": service["name"]})
             state["step"] = "confirm" if state.get("order_type") == "renew" else "username"
             user_states[user_id] = state
@@ -1360,8 +1369,7 @@ def register(app, config):
                 await message.reply_text(order_text(service, state.get("username"), discount, final_price, "renew", coupon=state.get("coupon")), reply_markup=confirm_order_keyboard())
             else:
                 discount = int(state.get("discount", 0) or 0)
-                if is_partner(user_id):
-                    discount = max(discount, 15)
+                discount = max(discount, _partner_discount_percent(user_id))
                 coupon = state.get("coupon")
                 if coupon:
                     coupon_obj = get_coupon(coupon)
@@ -1673,7 +1681,7 @@ def register(app, config):
             )
             return
 
-        partner_discount = 15 if is_partner(user_id) else 0
+        partner_discount = _partner_discount_percent(user_id)
         user_states[user_id] = {
             "step": "username",
             "service_id": service_id,
@@ -1683,7 +1691,7 @@ def register(app, config):
         await query.message.reply_text(
             f"📦 سرویس انتخاب شد: {service['name']}\n"
             f"💾 حجم: {service['volume_gb']}GB\n"
-            f"💰 قیمت: {format_price(calc(service['price'], partner_discount)[1])} تومان" + ("\n🤝 تخفیف همکار: ۱۵٪" if partner_discount else "") + "\n"
+            f"💰 قیمت: {format_price(calc(service['price'], partner_discount)[1])} تومان" + (f"\n🤝 تخفیف همکار: {partner_discount}٪" if partner_discount else "") + "\n"
 
             "👤 حالا نام کاربری دلخواه خود را ارسال کنید:"
         )
@@ -1756,8 +1764,7 @@ def register(app, config):
             return
 
         discount = int(state.get("discount", 0) or 0)
-        if is_partner(user_id):
-            discount = max(discount, 15)
+        discount = max(discount, _partner_discount_percent(user_id))
 
         coupon = state.get("coupon")
 
@@ -1770,7 +1777,7 @@ def register(app, config):
             coupon_obj = get_coupon(coupon)
 
             if not coupon_obj:
-                discount = 15 if is_partner(user_id) else 0
+                discount = _partner_discount_percent(user_id)
                 coupon = None
             else:
                 discount = max(discount, int(coupon_obj["percent"]))
@@ -2347,7 +2354,7 @@ def register(app, config):
             )
             return
 
-        partner_discount = 15 if is_partner(query.from_user.id) else 0
+        partner_discount = _partner_discount_percent(query.from_user.id)
         state = {
             "step": "renew_confirm",
             "subscription_id": sub_id,
@@ -2370,7 +2377,7 @@ def register(app, config):
             f"💾 حجم: {service['volume_gb']}GB\n"
             f"👤 نام کاربری: {sub['username']}\n"
             f"💰 مبلغ: {format_price(calc(service['price'], partner_discount)[1])} تومان"
-            + ("\n🤝 تخفیف همکار: ۱۵٪" if partner_discount else "")
+            + (f"\n🤝 تخفیف همکار: {partner_discount}٪" if partner_discount else "")
             + "\n\nبرای ادامه، روش پرداخت موردنظر را انتخاب کنید:",
             reply_markup=InlineKeyboardMarkup(
                 [
@@ -2453,7 +2460,7 @@ def register(app, config):
             )
             return
 
-        discount = 15 if is_partner(user_id) else 0
+        discount = _partner_discount_percent(user_id)
         _, renew_price = calc(service["price"], discount)
         if await _reconfirm_if_price_changed(
             query, user_id, state, service, discount, renew_price, "renew", coupon=None
