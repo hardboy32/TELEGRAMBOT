@@ -76,10 +76,12 @@ class FinancialSettingsTests(unittest.TestCase):
         self.assertEqual(summary["invoice_paid_total"], 70000)
         self.assertEqual(summary["balance"], 150000)
         entries, total = database.get_user_financial_history(100, limit=2, offset=0)
-        self.assertEqual(total, 4)
+        # Five events: manual wallet funding, wallet debit, order,
+        # invoice and the invoice-payment record.
+        self.assertEqual(total, 5)
         self.assertEqual(len(entries), 2)
         all_entries, total_again = database.get_user_financial_history(100, limit=10)
-        self.assertEqual(total_again, 4)
+        self.assertEqual(total_again, 5)
         self.assertEqual({entry["entry_type"] for entry in all_entries}, {"wallet", "order", "invoice", "invoice_payment"})
 
 
