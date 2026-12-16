@@ -179,6 +179,25 @@ class PaymentSafetyTests(unittest.TestCase):
         ]
         self.assertEqual(cashback, [])
 
+    def test_same_payment_receipt_cannot_be_reused_for_orders_or_wallet_topups(self):
+        first_order = self._order()
+        second_order = self._order()
+
+        self.assertTrue(database.set_receipt(
+            first_order, "archived-file-1", "telegram-photo-unique-1"
+        ))
+        self.assertFalse(database.set_receipt(
+            second_order, "archived-file-2", "telegram-photo-unique-1"
+        ))
+
+        invoice_id = database.create_wallet_topup_invoice(100, 5000)
+        self.assertFalse(database.set_invoice_receipt(
+            invoice_id, "archived-file-3", "telegram-photo-unique-1"
+        ))
+        self.assertTrue(database.set_invoice_receipt(
+            invoice_id, "archived-file-4", "telegram-photo-unique-2"
+        ))
+
     def test_purchase_cashback_is_not_given_without_a_live_subscription(self):
         order_id = self._order()
         self.assertTrue(database.set_receipt(order_id, "card-receipt"))

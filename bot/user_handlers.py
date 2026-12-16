@@ -1879,7 +1879,9 @@ def register(app, config):
                 return
             stored = await store_media_message(message)
             receipt_id = stored.get("file_id") if stored and stored.get("file_id") else message.photo.file_id
-            if not set_invoice_receipt(invoice_id, receipt_id):
+            if not set_invoice_receipt(
+                invoice_id, receipt_id, message.photo.file_unique_id
+            ):
                 await message.reply_text("ثبت رسید انجام نشد؛ دوباره تلاش کنید.")
                 return
             invoice_receipt_targets.pop(user_id, None)
@@ -1975,7 +1977,9 @@ def register(app, config):
             else message.photo.file_id
         )
 
-        if not set_receipt(order_id, receipt_file_id):
+        if not set_receipt(
+            order_id, receipt_file_id, message.photo.file_unique_id
+        ):
             await message.reply_text(
                 "❌ سفارش در همین فاصله تغییر وضعیت داده است؛ رسید ثبت نشد."
             )

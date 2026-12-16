@@ -211,6 +211,15 @@ def init_db():
     """)
 
     cur.execute("""
+        CREATE TABLE IF NOT EXISTS used_payment_receipts (
+            receipt_unique_id TEXT PRIMARY KEY,
+            source_type TEXT NOT NULL,
+            source_id INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS partners (
             user_id INTEGER PRIMARY KEY,
             active INTEGER NOT NULL DEFAULT 1,
@@ -846,18 +855,51 @@ def get_orders_count():
     return row["count"]
 
 
-def set_receipt(order_id, file_id):
-    conn = get_connection()
+def _reserve_payment_receipt(cur, file_id, file_unique_id, source_type, source_id):
+    """Reserve one Telegram payment image globally so it cannot pay twice."""
+    unique_id = str(file_unique_id or "").strip()
+    file_id = str(file_id or "").strip()
+    token = f"unique:{unique_id}" if unique_id else (f"file:{file_id}" if file_id else "")
+    if not token:
+        return False
+    cur.execute("""
+        INSERT OR IGNORE INTO used_payment_receipts
+        (receipt_unique_id, source_type, source_id, created_at)
+        VALUES (?, ?, ?, ?)
+    """, (token, str(source_type), int(source_id), now()))
+    return cur.rowcount == 1
 
+
+def set_receipt(order_id, file_id, file_unique_id=None):
+    if not str(file_id or "").strip():
+        return False
+    conn = get_connection()
     cur = conn.cursor()
+    cur.execute("BEGIN IMMEDIATE")
+    order = cur.execute(
+        "SELECT status FROM orders WHERE id = ?",
+        (order_id,)
+    ).fetchone()
+    if not order or order["status"] != "pending":
+        conn.rollback()
+        conn.close()
+        return False
+    if not _reserve_payment_receipt(
+        cur, file_id, file_unique_id, "order", order_id
+    ):
+        conn.rollback()
+        conn.close()
+        return False
     cur.execute("""
         UPDATE orders
         SET receipt_file_id = ?
-        WHERE id = ?
-          AND status = 'pending'
+        WHERE id = ? AND status = 'pending'
     """, (file_id, order_id))
     changed = cur.rowcount
-    conn.commit()
+    if changed:
+        conn.commit()
+    else:
+        conn.rollback()
     conn.close()
     return bool(changed)
 
@@ -2458,15 +2500,35 @@ def get_user_financial_history(user_id, limit=8, offset=0):
     return [dict(row) for row in rows], int(counts["total"] or 0)
 
 
-def set_invoice_receipt(invoice_id, file_id):
+def set_invoice_receipt(invoice_id, file_id, file_unique_id=None):
+    if not str(file_id or "").strip():
+        return False
     conn = get_connection()
     cur = conn.cursor()
+    cur.execute("BEGIN IMMEDIATE")
+    invoice = cur.execute(
+        "SELECT status FROM invoices WHERE id = ?",
+        (invoice_id,)
+    ).fetchone()
+    if not invoice or invoice["status"] != "pending":
+        conn.rollback()
+        conn.close()
+        return False
+    if not _reserve_payment_receipt(
+        cur, file_id, file_unique_id, "invoice", invoice_id
+    ):
+        conn.rollback()
+        conn.close()
+        return False
     cur.execute("""
         UPDATE invoices SET receipt_file_id = ?
         WHERE id = ? AND status = 'pending'
     """, (file_id, invoice_id))
     changed = cur.rowcount
-    conn.commit()
+    if changed:
+        conn.commit()
+    else:
+        conn.rollback()
     conn.close()
     return bool(changed)
 
