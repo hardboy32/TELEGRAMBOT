@@ -1324,16 +1324,19 @@ def register(app, config):
                 await message.reply_text(f"⛔ {e}")
                 return
             user_states.pop(user_id, None)
+            bonus_notice = (
+                f"🎁 هدیه پس از تأیید پرداخت ({_wallet_bonus_percent()}٪): {format_price(amount * _wallet_bonus_percent() // 100)} تومان\n\n"
+                if _wallet_bonus_percent() > 0
+                else "🎁 هدیه شارژ کیف پول در حال حاضر غیرفعال است.\n\n"
+            )
             await message.reply_text(
                 f"💰 درخواست شارژ کیف پول #{invoice_id} ثبت شد.\n"
                 f"مبلغ واریزی: {format_price(amount)} تومان\n"
-                (f"🎁 هدیه پس از تأیید پرداخت ({_wallet_bonus_percent()}٪): {format_price(amount * _wallet_bonus_percent() // 100)} تومان\n\n"
-                 if _wallet_bonus_percent() > 0
-                 else "🎁 هدیه شارژ کیف پول در حال حاضر غیرفعال است.\n\n")
-                f"💳 شماره کارت: {config.get('payment_card', 'YOUR_CARD')}\n"
-                f"👤 صاحب کارت: {config.get('payment_name', 'CARD_OWNER')}\n\n"
-                "پس از واریز، دکمه زیر را بزنید و عکس رسید را ارسال کنید. "
-                "مبلغ شارژ و هدیه بعد از تأیید مدیریت به کیف پول اضافه می‌شود.",
+                + bonus_notice
+                + f"💳 شماره کارت: {config.get('payment_card', 'YOUR_CARD')}\n"
+                + f"👤 صاحب کارت: {config.get('payment_name', 'CARD_OWNER')}\n\n"
+                + "پس از واریز، دکمه زیر را بزنید و عکس رسید را ارسال کنید. "
+                + "مبلغ شارژ و هدیه بعد از تأیید مدیریت به کیف پول اضافه می‌شود.",
                 reply_markup=InlineKeyboardMarkup([[
                     InlineKeyboardButton("📸 ارسال رسید شارژ", callback_data=f"invoice_pay_{invoice_id}")
                 ]])
