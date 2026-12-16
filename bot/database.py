@@ -661,8 +661,10 @@ def record_invoice_partial_payment(invoice_id, amount, created_by=None):
         # payment workflow. Credit it only once the invoice is fully paid.
         if invoice.get("invoice_type") == "wallet_topup":
             topup_amount = int(invoice.get("base_amount") or new_paid)
-            bonus_percent = max(
-                0, min(100, int(_setting_value(cur, "wallet_bonus_percent", 10)))
+            bonus_percent = (
+                _setting_percent(cur, "wallet_bonus_percent", 10)
+                if _setting_enabled(cur, "wallet_bonus_enabled", True)
+                else 0
             )
             bonus = topup_amount * bonus_percent // 100
             cur.execute("""
@@ -1836,6 +1838,42 @@ def _setting_value(cur, key, default):
     return row["value"] if row else default
 
 
+def _setting_enabled(cur, key, default=True):
+    fallback = "1" if default else "0"
+    value = str(_setting_value(cur, key, fallback) or "").strip().lower()
+    return value in ("1", "true", "yes", "on", "enabled")
+
+
+def _setting_percent(cur, key, default):
+    try:
+        value = int(_setting_value(cur, key, default))
+    except (TypeError, ValueError):
+        value = int(default)
+    return max(0, min(100, value))
+
+
+def get_wallet_bonus_percent():
+    """Effective wallet reward percent; zero when the reward switch is off."""
+    conn = get_connection()
+    cur = conn.cursor()
+    enabled = _setting_enabled(cur, "wallet_bonus_enabled", True)
+    percent = _setting_percent(cur, "wallet_bonus_percent", 10) if enabled else 0
+    conn.close()
+    return percent
+
+
+def get_partner_discount_percent(user_id):
+    """Effective partner price discount; historical orders keep their saved price."""
+    if not is_partner(user_id):
+        return 0
+    conn = get_connection()
+    cur = conn.cursor()
+    enabled = _setting_enabled(cur, "partner_discount_enabled", True)
+    percent = _setting_percent(cur, "partner_discount_percent", 15) if enabled else 0
+    conn.close()
+    return percent
+
+
 def get_wallet_balance(user_id):
     conn = get_connection()
     row = conn.execute(
@@ -2039,11 +2077,10 @@ def credit_order_cashback(order_id, created_by=None):
             conn.rollback()
             return 0
 
-        try:
-            percent = int(_setting_value(cur, "wallet_bonus_percent", 10))
-        except (TypeError, ValueError):
-            percent = 10
-        percent = max(0, min(100, percent))
+        if not _setting_enabled(cur, "wallet_bonus_enabled", True):
+            conn.commit()
+            return 0
+        percent = _setting_percent(cur, "wallet_bonus_percent", 10)
 
         # expected_total is the actual amount charged after discounts;
         # final_price is retained as a fallback for older order records.
@@ -2306,6 +2343,121 @@ def get_invoice_payments(invoice_id):
     return [dict(row) for row in rows]
 
 
+def get_user_financial_summary(user_id):
+    conn = get_connection()
+    cur = conn.cursor()
+
+    wallet = cur.execute("""
+        SELECT
+            COALESCE(SUM(amount), 0) AS balance,
+            COALESCE(SUM(CASE WHEN transaction_type = 'cashback' THEN amount ELSE 0 END), 0) AS cashback_total,
+            COALESCE(SUM(CASE WHEN transaction_type = 'bonus' THEN amount ELSE 0 END), 0) AS topup_bonus_total,
+            COALESCE(SUM(CASE WHEN transaction_type = 'topup' THEN amount ELSE 0 END), 0) AS topup_total,
+            COALESCE(SUM(CASE WHEN transaction_type = 'debit' THEN -amount ELSE 0 END), 0) AS wallet_spent,
+            COALESCE(SUM(CASE WHEN transaction_type = 'refund' THEN amount ELSE 0 END), 0) AS refunds_total,
+            COALESCE(SUM(CASE WHEN transaction_type = 'admin_adjustment' THEN amount ELSE 0 END), 0) AS adjustments_total
+        FROM wallet_transactions WHERE user_id = ?
+    """, (int(user_id),)).fetchone()
+
+    orders = cur.execute("""
+        SELECT
+            COUNT(*) AS order_count,
+            COALESCE(SUM(CASE
+                WHEN LOWER(COALESCE(payment_method, 'card')) != 'wallet'
+                 AND status IN ('approved', 'completed', 'refunded')
+                THEN MAX(0, COALESCE(expected_total, final_price, 0))
+                ELSE 0 END), 0) AS card_order_total,
+            COALESCE(SUM(CASE
+                WHEN status IN ('approved', 'completed', 'refunded')
+                THEN MAX(0, COALESCE(original_price, 0) - COALESCE(final_price, 0))
+                ELSE 0 END), 0) AS discount_total,
+            COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) AS pending_orders
+        FROM orders WHERE user_id = ?
+    """, (int(user_id),)).fetchone()
+
+    invoices = cur.execute("""
+        SELECT
+            COUNT(*) AS invoice_count,
+            COALESCE(SUM(COALESCE(paid_amount, 0)), 0) AS invoice_paid_total,
+            COALESCE(SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END), 0) AS paid_invoice_count
+        FROM invoices WHERE user_id = ?
+    """, (int(user_id),)).fetchone()
+
+    result = {
+        **dict(wallet),
+        **dict(orders),
+        **dict(invoices),
+    }
+    result["total_rewards"] = int(result["cashback_total"] or 0) + int(result["topup_bonus_total"] or 0)
+    result["total_external_paid"] = int(result["card_order_total"] or 0) + int(result["invoice_paid_total"] or 0)
+    conn.close()
+    return {key: int(value or 0) for key, value in result.items()}
+
+
+def get_user_financial_history(user_id, limit=8, offset=0):
+    """Paginated unified history of orders, invoices, invoice payments and wallet movements."""
+    conn = get_connection()
+    rows = conn.execute("""
+        SELECT * FROM (
+            SELECT
+                id, 'order' AS entry_type, COALESCE(created_at, '') AS occurred_at,
+                COALESCE(service_name, 'سفارش') AS title,
+                MAX(0, COALESCE(expected_total, final_price, 0)) AS amount,
+                COALESCE(status, '') AS status,
+                COALESCE(payment_method, 'card') AS method,
+                id AS reference_id
+            FROM orders WHERE user_id = ?
+
+            UNION ALL
+
+            SELECT
+                id, 'invoice' AS entry_type, COALESCE(created_at, '') AS occurred_at,
+                COALESCE(title, 'فاکتور') AS title,
+                MAX(0, COALESCE(total_amount, 0)) AS amount,
+                COALESCE(status, '') AS status,
+                COALESCE(invoice_type, 'payment') AS method,
+                id AS reference_id
+            FROM invoices WHERE user_id = ?
+
+            UNION ALL
+
+            SELECT
+                p.id, 'invoice_payment' AS entry_type, COALESCE(p.created_at, '') AS occurred_at,
+                'پرداخت فاکتور #' || i.id AS title,
+                MAX(0, COALESCE(p.amount, 0)) AS amount,
+                'paid' AS status, 'card' AS method, i.id AS reference_id
+            FROM invoice_payments p
+            JOIN invoices i ON i.id = p.invoice_id
+            WHERE i.user_id = ?
+
+            UNION ALL
+
+            SELECT
+                id, 'wallet' AS entry_type, COALESCE(created_at, '') AS occurred_at,
+                COALESCE(description, 'تراکنش کیف پول') AS title,
+                amount, COALESCE(transaction_type, '') AS status,
+                COALESCE(reference_type, '') AS method,
+                COALESCE(reference_id, 0) AS reference_id
+            FROM wallet_transactions WHERE user_id = ?
+        )
+        ORDER BY occurred_at DESC, entry_type ASC, id DESC
+        LIMIT ? OFFSET ?
+    """, (
+        int(user_id), int(user_id), int(user_id), int(user_id),
+        max(1, int(limit)), max(0, int(offset))
+    )).fetchall()
+
+    counts = conn.execute("""
+        SELECT
+            (SELECT COUNT(*) FROM orders WHERE user_id = ?) +
+            (SELECT COUNT(*) FROM invoices WHERE user_id = ?) +
+            (SELECT COUNT(*) FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id WHERE i.user_id = ?) +
+            (SELECT COUNT(*) FROM wallet_transactions WHERE user_id = ?) AS total
+    """, (int(user_id), int(user_id), int(user_id), int(user_id))).fetchone()
+    conn.close()
+    return [dict(row) for row in rows], int(counts["total"] or 0)
+
+
 def set_invoice_receipt(invoice_id, file_id):
     conn = get_connection()
     cur = conn.cursor()
@@ -2368,7 +2520,11 @@ def mark_invoice_paid(invoice_id, created_by=None, paid_amount=None):
         return False
     if invoice.get("invoice_type") == "wallet_topup":
         topup_amount = int(invoice.get("base_amount") or amount)
-        bonus_percent = max(0, min(100, int(_setting_value(cur, "wallet_bonus_percent", 10))))
+        bonus_percent = (
+            _setting_percent(cur, "wallet_bonus_percent", 10)
+            if _setting_enabled(cur, "wallet_bonus_enabled", True)
+            else 0
+        )
         bonus = topup_amount * bonus_percent // 100
         cur.execute("""
             INSERT OR IGNORE INTO wallet_transactions
