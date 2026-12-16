@@ -78,6 +78,10 @@ from bot.database import (
     credit_order_cashback,
     get_wallet_balance,
     get_wallet_transactions,
+    get_wallet_bonus_percent,
+    get_partner_discount_percent,
+    get_user_financial_summary,
+    get_user_financial_history,
     adjust_wallet_balance,
     refund_wallet_order,
     add_partner,
@@ -135,6 +139,7 @@ def admin_reply_menu():
                 KeyboardButton("💳 تنظیمات پرداخت"),
                 KeyboardButton("💰 قیمت هر گیگ")
             ],
+            [KeyboardButton("💰 تنظیمات مالی")],
             [KeyboardButton("🤝 مدیریت همکاران")],
             [KeyboardButton("📚 مدیریت آموزش")],
             [
@@ -207,6 +212,12 @@ def admin_panel_keyboard():
                 InlineKeyboardButton(
                     "💳 تنظیمات پرداخت",
                     callback_data="admin_payment"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "💰 تنظیمات مالی",
+                    callback_data="admin_finance_settings"
                 )
             ],
             [
@@ -484,6 +495,61 @@ def order_keyboard(order_id, has_receipt=True, status="pending"):
 
 
 
+def _financial_switch_enabled(key, default=True):
+    fallback = "1" if default else "0"
+    value = str(get_setting(key, fallback) or "").strip().lower()
+    return value in ("1", "true", "yes", "on", "enabled")
+
+
+def _financial_setting_percent(key, default):
+    try:
+        value = int(get_setting(key, str(default)))
+    except (TypeError, ValueError):
+        value = int(default)
+    return max(0, min(100, value))
+
+
+def financial_settings_keyboard():
+    wallet_on = _financial_switch_enabled("wallet_bonus_enabled", True)
+    partner_on = _financial_switch_enabled("partner_discount_enabled", True)
+    wallet_percent = _financial_setting_percent("wallet_bonus_percent", 10)
+    partner_percent = _financial_setting_percent("partner_discount_percent", 15)
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(
+            f"{'🟢' if wallet_on else '🔴'} بازگشت وجه و پاداش کیف پول: {'روشن' if wallet_on else 'خاموش'}",
+            callback_data="admin_fin_toggle_wallet"
+        )],
+        [InlineKeyboardButton(
+            f"✏️ درصد پاداش کیف پول: {wallet_percent}٪",
+            callback_data="admin_fin_percent_wallet"
+        )],
+        [InlineKeyboardButton(
+            f"{'🟢' if partner_on else '🔴'} تخفیف همکار: {'روشن' if partner_on else 'خاموش'}",
+            callback_data="admin_fin_toggle_partner"
+        )],
+        [InlineKeyboardButton(
+            f"✏️ درصد تخفیف همکار: {partner_percent}٪",
+            callback_data="admin_fin_percent_partner"
+        )],
+        [InlineKeyboardButton("⬅️ بازگشت به پنل مدیریت", callback_data="admin_home")]
+    ])
+
+
+def financial_settings_text():
+    wallet_percent = _financial_setting_percent("wallet_bonus_percent", 10)
+    partner_percent = _financial_setting_percent("partner_discount_percent", 15)
+    wallet_on = _financial_switch_enabled("wallet_bonus_enabled", True)
+    partner_on = _financial_switch_enabled("partner_discount_enabled", True)
+    return (
+        "💰 تنظیمات مالی Hermes\n\n"
+        f"🎁 پاداش کیف پول: {'روشن' if wallet_on else 'خاموش'} | درصد: {wallet_percent}٪\n"
+        "این درصد برای هدیه شارژ کیف پول و بازگشت وجه خرید کارت‌به‌کارت است.\n\n"
+        f"🤝 تخفیف همکار: {'روشن' if partner_on else 'خاموش'} | درصد: {partner_percent}٪\n"
+        "این تخفیف هنگام محاسبه قیمت سفارش همکاران اعمال می‌شود.\n\n"
+        "درصد هر بخش از صفر تا ۱۰۰ قابل تنظیم است. خاموش‌کردن، درصد ذخیره‌شده را حذف نمی‌کند."
+    )
+
+
 def user_detail_keyboard(user_id):
     return InlineKeyboardMarkup(
         [
@@ -507,6 +573,12 @@ def user_detail_keyboard(user_id):
                 InlineKeyboardButton(
                     "💰 کیف پول",
                     callback_data=f"admin_wallet_{user_id}"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "📊 گزارش مالی و پرداخت‌ها",
+                    callback_data=f"admin_ufin_{user_id}_0"
                 )
             ],
             [
@@ -917,6 +989,14 @@ def register(app, config):
 
             raise StopPropagation
 
+        if text == "💰 تنظیمات مالی":
+            admin_states.pop(user_id, None)
+            await message.reply_text(
+                financial_settings_text(),
+                reply_markup=financial_settings_keyboard()
+            )
+            raise StopPropagation
+
         if text == "🤝 مدیریت همکاران":
             admin_states[user_id] = {"step": "partner_manage"}
             partners = get_partners()
@@ -1025,8 +1105,14 @@ def register(app, config):
                 if len(parts) == 1:
                     target_id = int(parts[0])
                     add_partner(target_id, created_by=user_id)
+                    partner_percent = get_partner_discount_percent(target_id)
+                    partner_message = (
+                        f"✅ کاربر {target_id} به همکاران اضافه شد. تخفیف فعلی: {partner_percent}٪."
+                        if partner_percent > 0
+                        else f"✅ کاربر {target_id} به همکاران اضافه شد؛ تخفیف همکار در حال حاضر غیرفعال است."
+                    )
                     await message.reply_text(
-                        f"✅ کاربر {target_id} به همکاران اضافه شد. از این به بعد ۱۵٪ تخفیف دارد.",
+                        partner_message,
                         reply_markup=admin_reply_menu()
                     )
                 elif len(parts) == 2 and parts[0] in ("حذف", "remove", "delete"):
@@ -1065,7 +1151,7 @@ def register(app, config):
                 invoice = get_invoice(invoice_id) or {}
                 if invoice.get("invoice_type") == "wallet_topup":
                     topup_amount = int(invoice.get("base_amount") or result["paid_amount"])
-                    bonus_percent = max(0, min(100, int(get_setting("wallet_bonus_percent", "10") or 10)))
+                    bonus_percent = get_wallet_bonus_percent()
                     bonus = topup_amount * bonus_percent // 100
                     customer_message = (
                         f"✅ شارژ کیف پول شما تکمیل شد.\n"
@@ -1418,6 +1504,28 @@ def register(app, config):
             set_setting("price_per_gb", price)
             admin_states.pop(user_id, None)
             await message.reply_text(f"✅ قیمت هر گیگ روی {format_price(price)} تومان تنظیم شد.", reply_markup=admin_reply_menu())
+            raise StopPropagation
+
+        if step == "financial_percent":
+            try:
+                percent = int(text.replace(",", "").replace("٬", "").replace("%", "").replace("٪", "").strip())
+                if percent < 0 or percent > 100:
+                    raise ValueError
+            except ValueError:
+                await message.reply_text("❌ درصد باید عددی بین ۰ تا ۱۰۰ باشد. دوباره وارد کنید:")
+                raise StopPropagation
+            setting_key = state.get("setting_key")
+            setting_label = state.get("setting_label") or "تنظیم مالی"
+            if setting_key not in ("wallet_bonus_percent", "partner_discount_percent"):
+                admin_states.pop(user_id, None)
+                await message.reply_text("❌ تنظیم مالی معتبر نیست.")
+                raise StopPropagation
+            set_setting(setting_key, percent)
+            admin_states.pop(user_id, None)
+            await message.reply_text(
+                f"✅ {setting_label} روی {percent}٪ ذخیره شد.\n\n{financial_settings_text()}",
+                reply_markup=financial_settings_keyboard()
+            )
             raise StopPropagation
 
         if step == "payment_card":
@@ -2778,7 +2886,7 @@ def register(app, config):
             return
         if invoice.get("invoice_type") == "wallet_topup":
             amount = int(invoice.get("base_amount") or 0)
-            percent = max(0, min(100, int(get_setting("wallet_bonus_percent", "10") or 10)))
+            percent = get_wallet_bonus_percent()
             bonus = amount * percent // 100
             message_text = (
                 f"✅ شارژ کیف پول شما تأیید شد.\n"
@@ -2835,6 +2943,101 @@ def register(app, config):
         )
         await query.answer()
 
+
+    @app.on_callback_query(filters.regex(r"^admin_ufin_\d+_\d+$"))
+    async def admin_user_financial_report(client, query):
+        if not admin(query.from_user.id, config):
+            await query.answer("دسترسی ندارید.", show_alert=True)
+            return
+
+        _, _, target_text, offset_text = query.data.split("_", 3)
+        target_id = int(target_text)
+        offset = max(0, int(offset_text))
+        user = get_user(target_id)
+        if not user:
+            await query.answer("کاربر پیدا نشد.", show_alert=True)
+            return
+
+        summary = get_user_financial_summary(target_id)
+        entries, total_entries = get_user_financial_history(target_id, limit=8, offset=offset)
+        user_name = html.escape(str(user.get("first_name") or user.get("username") or target_id))
+        lines = [
+            f"📊 <b>گزارش مالی کاربر: {user_name}</b>",
+            f"🆔 <code>{target_id}</code>",
+            "",
+            f"💳 پرداخت سفارش‌های کارت‌به‌کارت: <b>{format_price(summary['card_order_total'])} تومان</b>",
+            f"🧾 پرداخت فاکتورها: <b>{format_price(summary['invoice_paid_total'])} تومان</b>",
+            f"💵 مجموع پرداخت مستقیم: <b>{format_price(summary['total_external_paid'])} تومان</b>",
+            f"🛒 سفارش‌ها: {summary['order_count']} | در انتظار: {summary['pending_orders']}",
+            f"🧾 فاکتورها: {summary['invoice_count']} | تسویه‌شده: {summary['paid_invoice_count']}",
+            "",
+            f"💰 موجودی فعلی کیف پول: <b>{format_price(summary['balance'])} تومان</b>",
+            f"➕ مجموع شارژ کیف پول: {format_price(summary['topup_total'])} تومان",
+            f"➖ خریدهای پرداخت‌شده از کیف پول: {format_price(summary['wallet_spent'])} تومان",
+            f"↩️ مبالغ برگشتی: {format_price(summary['refunds_total'])} تومان",
+            "",
+            f"🎁 پاداش خرید دریافت‌شده: {format_price(summary['cashback_total'])} تومان",
+            f"🎁 هدیه شارژ دریافت‌شده: {format_price(summary['topup_bonus_total'])} تومان",
+            f"🏅 مجموع پاداش کیف پول دریافتی: <b>{format_price(summary['total_rewards'])} تومان</b>",
+            f"🏷️ مجموع تخفیف سفارش‌های تکمیل‌شده: {format_price(summary['discount_total'])} تومان",
+            "",
+            f"📚 <b>گردش مالی و پرداخت‌ها ({offset + 1}-{min(offset + len(entries), total_entries)} از {total_entries})</b>",
+        ]
+        if not entries:
+            lines.append("هنوز تراکنش یا پرداختی برای این کاربر ثبت نشده است.")
+        else:
+            for index, item in enumerate(entries, start=offset + 1):
+                entry_type = item.get("entry_type")
+                amount = int(item.get("amount") or 0)
+                status = str(item.get("status") or "")
+                stamp = html.escape(str(format_jalali_datetime(item.get("occurred_at"))))
+                title = html.escape(str(item.get("title") or "—"))
+                if entry_type == "wallet":
+                    sign = "+" if amount > 0 else "−" if amount < 0 else ""
+                    lines.append(
+                        f"{index}. 💰 {title}\n"
+                        f"   مبلغ: <b>{sign}{format_price(abs(amount))} تومان</b> | "
+                        f"{html.escape(status)} | {stamp}"
+                    )
+                elif entry_type == "order":
+                    method = "کیف پول" if item.get("method") == "wallet" else "کارت‌به‌کارت"
+                    lines.append(
+                        f"{index}. 🛒 {title}\n"
+                        f"   مبلغ: <b>{format_price(amount)} تومان</b> | {method} | "
+                        f"{html.escape(status)} | {stamp}"
+                    )
+                elif entry_type == "invoice_payment":
+                    lines.append(
+                        f"{index}. 💳 {title}\n"
+                        f"   پرداخت: <b>{format_price(amount)} تومان</b> | {stamp}"
+                    )
+                else:
+                    lines.append(
+                        f"{index}. 🧾 {title}\n"
+                        f"   مبلغ فاکتور: <b>{format_price(amount)} تومان</b> | "
+                        f"{html.escape(status)} | {stamp}"
+                    )
+
+        rows = []
+        navigation = []
+        if offset > 0:
+            navigation.append(InlineKeyboardButton(
+                "⬅️ قبلی", callback_data=f"admin_ufin_{target_id}_{max(0, offset - 8)}"
+            ))
+        if offset + 8 < total_entries:
+            navigation.append(InlineKeyboardButton(
+                "بعدی ➡️", callback_data=f"admin_ufin_{target_id}_{offset + 8}"
+            ))
+        if navigation:
+            rows.append(navigation)
+        rows.append([InlineKeyboardButton("⬅️ بازگشت به کاربر", callback_data=f"admin_user_{target_id}")])
+
+        await query.message.edit_text(
+            "\n".join(lines),
+            parse_mode=enums.ParseMode.HTML,
+            reply_markup=InlineKeyboardMarkup(rows)
+        )
+        await query.answer()
 
     @app.on_callback_query(
         filters.regex(r"^admin_uorders_\d+$")
@@ -3956,6 +4159,55 @@ def register(app, config):
         await query.answer(
             "✅ تنظیمات تغییر کرد."
         )
+
+    @app.on_callback_query(filters.regex("^admin_finance_settings$"))
+    async def admin_finance_settings(client, query):
+        if not admin(query.from_user.id, config):
+            await query.answer("دسترسی ندارید.", show_alert=True)
+            return
+        admin_states.pop(query.from_user.id, None)
+        await query.message.edit_text(
+            financial_settings_text(),
+            reply_markup=financial_settings_keyboard()
+        )
+        await query.answer()
+
+    @app.on_callback_query(filters.regex("^admin_fin_toggle_(wallet|partner)$"))
+    async def admin_fin_toggle(client, query):
+        if not admin(query.from_user.id, config):
+            await query.answer("دسترسی ندارید.", show_alert=True)
+            return
+        section = query.data.rsplit("_", 1)[1]
+        setting_key = "wallet_bonus_enabled" if section == "wallet" else "partner_discount_enabled"
+        current = _financial_switch_enabled(setting_key, True)
+        set_setting(setting_key, "0" if current else "1")
+        await query.message.edit_text(
+            financial_settings_text(),
+            reply_markup=financial_settings_keyboard()
+        )
+        await query.answer("تنظیم ذخیره شد.")
+
+    @app.on_callback_query(filters.regex("^admin_fin_percent_(wallet|partner)$"))
+    async def admin_fin_percent(client, query):
+        if not admin(query.from_user.id, config):
+            await query.answer("دسترسی ندارید.", show_alert=True)
+            return
+        section = query.data.rsplit("_", 1)[1]
+        if section == "wallet":
+            setting_key, setting_label = "wallet_bonus_percent", "درصد پاداش کیف پول"
+            current = _financial_setting_percent(setting_key, 10)
+        else:
+            setting_key, setting_label = "partner_discount_percent", "درصد تخفیف همکار"
+            current = _financial_setting_percent(setting_key, 15)
+        admin_states[query.from_user.id] = {
+            "step": "financial_percent",
+            "setting_key": setting_key,
+            "setting_label": setting_label,
+        }
+        await query.message.reply_text(
+            f"✏️ {setting_label} فعلی: {current}٪\n\nدرصد جدید را از ۰ تا ۱۰۰ ارسال کنید."
+        )
+        await query.answer()
 
     # =========================================================
     # تنظیمات پرداخت
