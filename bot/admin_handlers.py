@@ -2971,17 +2971,18 @@ def register(app, config):
             f"📊 <b>گزارش مالی کاربر</b>",
             f"👤 {user_name}  |  <code>{target_id}</code>",
             "",
+            "━━━━━━━━━━━━━━━━━━",
             f"💳 <b>پرداخت مستقیم:</b> {format_price(summary['total_external_paid'])} تومان",
-            f"   کارت‌به‌کارت: {format_price(summary['card_order_total'])}  |  فاکتورها: {format_price(summary['invoice_paid_total'])}",
-            f"🛒 <b>سفارش‌ها:</b> {summary['order_count']} (در انتظار: {summary['pending_orders']})"
-            f"   |   <b>فاکتورها:</b> {summary['invoice_count']} (تسویه: {summary['paid_invoice_count']})",
-            "",
-            f"💰 <b>کیف پول:</b> {format_price(summary['balance'])} تومان",
-            f"   شارژ: {format_price(summary['topup_total'])}  |  خرید: {format_price(summary['wallet_spent'])}"
-            f"  |  برگشت: {format_price(summary['refunds_total'])}",
+            f"   کارت‌به‌کارت {format_price(summary['card_order_total'])}  •  فاکتور {format_price(summary['invoice_paid_total'])}",
+            f"🛒 <b>سفارش:</b> {summary['order_count']}  |  <b>فاکتور:</b> {summary['invoice_count']}",
+            "━━━━━━━━━━━━━━━━━━",
+            f"💰 <b>موجودی کیف پول:</b> {format_price(summary['balance'])} تومان",
+            f"   شارژ {format_price(summary['topup_total'])}  •  خرید {format_price(summary['wallet_spent'])}"
+            f"  •  برگشت {format_price(summary['refunds_total'])}",
             f"🎁 <b>پاداش کل:</b> {format_price(summary['total_rewards'])} تومان",
-            f"   پاداش خرید: {format_price(summary['cashback_total'])}  |  هدیه شارژ: {format_price(summary['topup_bonus_total'])}",
-            f"🏷️ <b>مجموع تخفیف‌ها:</b> {format_price(summary['discount_total'])} تومان",
+            f"   خرید {format_price(summary['cashback_total'])}  •  شارژ {format_price(summary['topup_bonus_total'])}",
+            f"🏷️ <b>تخفیف اعمال‌شده:</b> {format_price(summary['discount_total'])} تومان",
+            "━━━━━━━━━━━━━━━━━━",
             "",
             f"📜 <b>سوابق مالی ({history_from} تا {history_to} از {total_entries})</b>",
         ]
@@ -2999,11 +3000,11 @@ def register(app, config):
                 if entry_type == "order":
                     method = "کیف پول" if item.get("method") == "wallet" else "کارت‌به‌کارت"
                     state_label = {
-                        "pending": "در انتظار پرداخت",
-                        "approved": "انجام‌شده",
-                        "completed": "انجام‌شده",
-                        "refunded": "برگشت وجه",
-                        "rejected": "ردشده",
+                        "pending": "در انتظار رسید",
+                        "approved": "پرداخت تأیید شد",
+                        "completed": "سرویس تکمیل شد",
+                        "refunded": "وجه برگشت شد",
+                        "rejected": "رد شده",
                     }.get(status, "نامشخص")
                     extras = []
                     cashback = int(item.get("cashback_amount") or 0)
@@ -3014,8 +3015,8 @@ def register(app, config):
                         extras.append(f"برگشت {format_price(refund)}")
                     extra_text = f"  |  {'، '.join(extras)}" if extras else ""
                     lines.append(
-                        f"{index}. 🛒 <b>{title}</b> — {format_price(amount)} تومان"
-                        f"  |  {method}  |  {state_label}{extra_text}\n"
+                        f"{index}. 🛒 <b>{title}</b>\n"
+                        f"   {format_price(amount)} تومان  •  {method}  •  {state_label}{extra_text}\n"
                         f"   <i>{stamp}</i>"
                     )
                 elif entry_type == "invoice":
@@ -3026,9 +3027,11 @@ def register(app, config):
                         detail = f"شارژ {format_price(topup)}"
                         if bonus:
                             detail += f" + هدیه {format_price(bonus)}"
+                        bonus_text = f"  •  هدیه {format_price(bonus)}" if bonus else ""
                         lines.append(
-                            f"{index}. 💰 <b>شارژ کیف پول</b> — {detail} تومان"
-                            f"  |  {state_label}\n   <i>{stamp}</i>"
+                            f"{index}. 💰 <b>شارژ کیف پول</b>\n"
+                            f"   {format_price(topup)} تومان{bonus_text}  •  {state_label}\n"
+                            f"   <i>{stamp}</i>"
                         )
                     else:
                         lines.append(

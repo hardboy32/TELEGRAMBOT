@@ -62,6 +62,24 @@ class FinancialSettingsTests(unittest.TestCase):
         self.assertEqual(database.credit_order_cashback(order_id), 0)
         self.assertEqual(database.get_wallet_balance(100), 0)
 
+    def test_financial_summary_supports_older_paid_invoices(self):
+        invoice_id = database.create_invoice(100, "Legacy invoice", 70000)
+        self.assertTrue(database.mark_invoice_paid(invoice_id, created_by=9))
+        conn = database.get_connection()
+        conn.execute(
+            "UPDATE invoices SET paid_amount = 0 WHERE id = ?",
+            (invoice_id,)
+        )
+        conn.commit()
+        conn.close()
+
+        summary = database.get_user_financial_summary(100)
+        self.assertEqual(summary["invoice_paid_total"], 70000)
+        history, count = database.get_user_financial_history(100, limit=10)
+        legacy_invoice = next(item for item in history if item["entry_type"] == "invoice")
+        self.assertEqual(int(legacy_invoice["amount"]), 70000)
+        self.assertEqual(count, 1)
+
     def test_financial_report_includes_wallet_orders_and_invoice_payments(self):
         database.adjust_wallet_balance(100, 200000, "funding", 9)
         database.create_wallet_order(

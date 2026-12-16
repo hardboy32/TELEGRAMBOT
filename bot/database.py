@@ -2420,7 +2420,10 @@ def get_user_financial_summary(user_id):
     invoices = cur.execute("""
         SELECT
             COUNT(*) AS invoice_count,
-            COALESCE(SUM(COALESCE(paid_amount, 0)), 0) AS invoice_paid_total,
+            COALESCE(SUM(CASE
+                WHEN COALESCE(paid_amount, 0) > 0 THEN paid_amount
+                WHEN status = 'paid' THEN total_amount
+                ELSE 0 END), 0) AS invoice_paid_total,
             COALESCE(SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END), 0) AS paid_invoice_count
         FROM invoices WHERE user_id = ?
     """, (int(user_id),)).fetchone()
@@ -2515,10 +2518,18 @@ def get_user_financial_history(user_id, limit=10, offset=0):
             WHERE w.user_id = ?
               AND NOT (
                   (w.reference_type = 'order'
-                   AND w.transaction_type IN ('debit', 'cashback', 'refund'))
+                   AND w.transaction_type IN ('debit', 'cashback', 'refund')
+                   AND EXISTS (
+                       SELECT 1 FROM orders o
+                       WHERE o.id = w.reference_id AND o.user_id = w.user_id
+                   ))
                   OR
                   (w.reference_type = 'invoice'
-                   AND w.transaction_type IN ('topup', 'bonus'))
+                   AND w.transaction_type IN ('topup', 'bonus')
+                   AND EXISTS (
+                       SELECT 1 FROM invoices i
+                       WHERE i.id = w.reference_id AND i.user_id = w.user_id
+                   ))
               )
         )
         ORDER BY occurred_at DESC, entry_type ASC, id DESC
@@ -2536,10 +2547,18 @@ def get_user_financial_history(user_id, limit=10, offset=0):
              WHERE user_id = ?
                AND NOT (
                    (reference_type = 'order'
-                    AND transaction_type IN ('debit', 'cashback', 'refund'))
+                    AND transaction_type IN ('debit', 'cashback', 'refund')
+                    AND EXISTS (
+                        SELECT 1 FROM orders o
+                        WHERE o.id = reference_id AND o.user_id = wallet_transactions.user_id
+                    ))
                    OR
                    (reference_type = 'invoice'
-                    AND transaction_type IN ('topup', 'bonus'))
+                    AND transaction_type IN ('topup', 'bonus')
+                    AND EXISTS (
+                        SELECT 1 FROM invoices i
+                        WHERE i.id = reference_id AND i.user_id = wallet_transactions.user_id
+                    ))
                )) AS total
     """, (int(user_id), int(user_id), int(user_id))).fetchone()
     conn.close()
