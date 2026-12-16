@@ -2437,7 +2437,7 @@ def get_user_financial_summary(user_id):
 
 
 def get_user_financial_history(user_id, limit=8, offset=0):
-    """Paginated unified history of orders, invoices, invoice payments and wallet movements."""
+    """Compact financial history: one visible row per order/invoice, no ledger duplicates."""
     conn = get_connection()
     rows = conn.execute("""
         SELECT * FROM (
@@ -2455,22 +2455,11 @@ def get_user_financial_history(user_id, limit=8, offset=0):
             SELECT
                 id, 'invoice' AS entry_type, COALESCE(created_at, '') AS occurred_at,
                 COALESCE(title, 'فاکتور') AS title,
-                MAX(0, COALESCE(total_amount, 0)) AS amount,
+                MAX(0, COALESCE(paid_amount, total_amount, 0)) AS amount,
                 COALESCE(status, '') AS status,
                 COALESCE(invoice_type, 'payment') AS method,
                 id AS reference_id
             FROM invoices WHERE user_id = ?
-
-            UNION ALL
-
-            SELECT
-                p.id, 'invoice_payment' AS entry_type, COALESCE(p.created_at, '') AS occurred_at,
-                'پرداخت فاکتور #' || i.id AS title,
-                MAX(0, COALESCE(p.amount, 0)) AS amount,
-                'paid' AS status, 'card' AS method, i.id AS reference_id
-            FROM invoice_payments p
-            JOIN invoices i ON i.id = p.invoice_id
-            WHERE i.user_id = ?
 
             UNION ALL
 
@@ -2480,12 +2469,17 @@ def get_user_financial_history(user_id, limit=8, offset=0):
                 amount, COALESCE(transaction_type, '') AS status,
                 COALESCE(reference_type, '') AS method,
                 COALESCE(reference_id, 0) AS reference_id
-            FROM wallet_transactions WHERE user_id = ?
+            FROM wallet_transactions
+            WHERE user_id = ?
+              AND NOT (
+                  (reference_type = 'order' AND transaction_type = 'debit')
+                  OR (reference_type = 'invoice' AND transaction_type IN ('topup', 'bonus'))
+              )
         )
         ORDER BY occurred_at DESC, entry_type ASC, id DESC
         LIMIT ? OFFSET ?
     """, (
-        int(user_id), int(user_id), int(user_id), int(user_id),
+        int(user_id), int(user_id), int(user_id),
         max(1, int(limit)), max(0, int(offset))
     )).fetchall()
 
@@ -2493,12 +2487,15 @@ def get_user_financial_history(user_id, limit=8, offset=0):
         SELECT
             (SELECT COUNT(*) FROM orders WHERE user_id = ?) +
             (SELECT COUNT(*) FROM invoices WHERE user_id = ?) +
-            (SELECT COUNT(*) FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id WHERE i.user_id = ?) +
-            (SELECT COUNT(*) FROM wallet_transactions WHERE user_id = ?) AS total
-    """, (int(user_id), int(user_id), int(user_id), int(user_id))).fetchone()
+            (SELECT COUNT(*) FROM wallet_transactions
+             WHERE user_id = ?
+               AND NOT (
+                   (reference_type = 'order' AND transaction_type = 'debit')
+                   OR (reference_type = 'invoice' AND transaction_type IN ('topup', 'bonus'))
+               )) AS total
+    """, (int(user_id), int(user_id), int(user_id))).fetchone()
     conn.close()
     return [dict(row) for row in rows], int(counts["total"] or 0)
-
 
 def set_invoice_receipt(invoice_id, file_id, file_unique_id=None):
     if not str(file_id or "").strip():

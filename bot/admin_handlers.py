@@ -2962,29 +2962,27 @@ def register(app, config):
         entries, total_entries = get_user_financial_history(target_id, limit=8, offset=offset)
         user_name = html.escape(str(user.get("first_name") or user.get("username") or target_id))
         lines = [
-            f"📊 <b>گزارش مالی کاربر: {user_name}</b>",
-            f"🆔 <code>{target_id}</code>",
+            f"📊 <b>گزارش مالی: {user_name}</b>  |  <code>{target_id}</code>",
             "",
-            f"💳 پرداخت سفارش‌های کارت‌به‌کارت: <b>{format_price(summary['card_order_total'])} تومان</b>",
-            f"🧾 پرداخت فاکتورها: <b>{format_price(summary['invoice_paid_total'])} تومان</b>",
-            f"💵 مجموع پرداخت مستقیم: <b>{format_price(summary['total_external_paid'])} تومان</b>",
-            f"🛒 سفارش‌ها: {summary['order_count']} | در انتظار: {summary['pending_orders']}",
-            f"🧾 فاکتورها: {summary['invoice_count']} | تسویه‌شده: {summary['paid_invoice_count']}",
+            f"💳 پرداخت مستقیم: <b>{format_price(summary['total_external_paid'])} تومان</b> "
+            f"(کارت‌به‌کارت {format_price(summary['card_order_total'])} + "
+            f"فاکتور {format_price(summary['invoice_paid_total'])})",
+            f"🛒 سفارش: {summary['order_count']} (در انتظار {summary['pending_orders']})"
+            f"  |  فاکتور: {summary['invoice_count']} (تسویه {summary['paid_invoice_count']})",
+            f"💰 کیف پول: موجودی <b>{format_price(summary['balance'])}</b> "
+            f"| شارژ {format_price(summary['topup_total'])} "
+            f"| خرج {format_price(summary['wallet_spent'])} "
+            f"| برگشت {format_price(summary['refunds_total'])} تومان",
+            f"🎁 پاداش: خرید {format_price(summary['cashback_total'])} "
+            f"| هدیه شارژ {format_price(summary['topup_bonus_total'])} "
+            f"| مجموع <b>{format_price(summary['total_rewards'])}</b> "
+            f"| تخفیف {format_price(summary['discount_total'])} تومان",
             "",
-            f"💰 موجودی فعلی کیف پول: <b>{format_price(summary['balance'])} تومان</b>",
-            f"➕ مجموع شارژ کیف پول: {format_price(summary['topup_total'])} تومان",
-            f"➖ خریدهای پرداخت‌شده از کیف پول: {format_price(summary['wallet_spent'])} تومان",
-            f"↩️ مبالغ برگشتی: {format_price(summary['refunds_total'])} تومان",
-            "",
-            f"🎁 پاداش خرید دریافت‌شده: {format_price(summary['cashback_total'])} تومان",
-            f"🎁 هدیه شارژ دریافت‌شده: {format_price(summary['topup_bonus_total'])} تومان",
-            f"🏅 مجموع پاداش کیف پول دریافتی: <b>{format_price(summary['total_rewards'])} تومان</b>",
-            f"🏷️ مجموع تخفیف سفارش‌های تکمیل‌شده: {format_price(summary['discount_total'])} تومان",
-            "",
-            f"📚 <b>گردش مالی و پرداخت‌ها ({offset + 1}-{min(offset + len(entries), total_entries)} از {total_entries})</b>",
+            f"📚 <b>سوابق ({offset + 1 if total_entries else 0}-"
+            f"{min(offset + len(entries), total_entries)} از {total_entries})</b>",
         ]
         if not entries:
-            lines.append("هنوز تراکنش یا پرداختی برای این کاربر ثبت نشده است.")
+            lines.append("سابقه‌ای ثبت نشده است.")
         else:
             for index, item in enumerate(entries, start=offset + 1):
                 entry_type = item.get("entry_type")
@@ -2994,28 +2992,27 @@ def register(app, config):
                 title = html.escape(str(item.get("title") or "—"))
                 if entry_type == "wallet":
                     sign = "+" if amount > 0 else "−" if amount < 0 else ""
+                    label = {
+                        "refund": "برگشت وجه",
+                        "cashback": "پاداش خرید",
+                        "admin_adjustment": "اصلاح موجودی",
+                    }.get(status, "تراکنش کیف پول")
                     lines.append(
-                        f"{index}. 💰 {title}\n"
-                        f"   مبلغ: <b>{sign}{format_price(abs(amount))} تومان</b> | "
-                        f"{html.escape(status)} | {stamp}"
+                        f"{index}. 💰 {label} | {title}: "
+                        f"<b>{sign}{format_price(abs(amount))} تومان</b> · {stamp}"
                     )
                 elif entry_type == "order":
                     method = "کیف پول" if item.get("method") == "wallet" else "کارت‌به‌کارت"
+                    state = "در انتظار" if status == "pending" else "ردشده" if status == "rejected" else "تکمیل"
                     lines.append(
-                        f"{index}. 🛒 {title}\n"
-                        f"   مبلغ: <b>{format_price(amount)} تومان</b> | {method} | "
-                        f"{html.escape(status)} | {stamp}"
-                    )
-                elif entry_type == "invoice_payment":
-                    lines.append(
-                        f"{index}. 💳 {title}\n"
-                        f"   پرداخت: <b>{format_price(amount)} تومان</b> | {stamp}"
+                        f"{index}. 🛒 {title} | <b>{format_price(amount)} تومان</b> "
+                        f"| {method} · {state} · {stamp}"
                     )
                 else:
+                    state = "تسویه" if status == "paid" else "در انتظار" if status == "pending" else status
                     lines.append(
-                        f"{index}. 🧾 {title}\n"
-                        f"   مبلغ فاکتور: <b>{format_price(amount)} تومان</b> | "
-                        f"{html.escape(status)} | {stamp}"
+                        f"{index}. 🧾 {title} | <b>{format_price(amount)} تومان</b> "
+                        f"| {state} · {stamp}"
                     )
 
         rows = []
