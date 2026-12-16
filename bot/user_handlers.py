@@ -1882,7 +1882,7 @@ def register(app, config):
             if not set_invoice_receipt(
                 invoice_id, receipt_id, message.photo.file_unique_id
             ):
-                await message.reply_text("ثبت رسید انجام نشد؛ دوباره تلاش کنید.")
+                await message.reply_text("⛔ این رسید قبلاً در ربات ثبت شده یا فاکتور دیگر در انتظار پرداخت نیست. برای هر پرداخت باید رسید مستقل ارسال کنید.")
                 return
             invoice_receipt_targets.pop(user_id, None)
             if not invoice.get("approval_required", 1):
@@ -1981,7 +1981,7 @@ def register(app, config):
             order_id, receipt_file_id, message.photo.file_unique_id
         ):
             await message.reply_text(
-                "❌ سفارش در همین فاصله تغییر وضعیت داده است؛ رسید ثبت نشد."
+                "⛔ این رسید قبلاً در ربات ثبت شده یا سفارش دیگر در انتظار پرداخت نیست. برای هر پرداخت باید رسید مستقل ارسال کنید."
             )
             return
 

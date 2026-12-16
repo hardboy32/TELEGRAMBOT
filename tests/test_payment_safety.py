@@ -180,22 +180,31 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertEqual(cashback, [])
 
     def test_same_payment_receipt_cannot_be_reused_for_orders_or_wallet_topups(self):
+        invoice_id = database.create_wallet_topup_invoice(100, 5000)
+        self.assertTrue(database.set_invoice_receipt(
+            invoice_id, "archived-topup-file", "telegram-photo-unique-1"
+        ))
+        self.assertFalse(database.set_invoice_receipt(
+            invoice_id, "archived-topup-file-copy", "telegram-photo-unique-1"
+        ))
+        self.assertTrue(database.mark_invoice_paid(invoice_id, created_by=9))
+
         first_order = self._order()
         second_order = self._order()
-
+        self.assertFalse(database.set_receipt(
+            first_order, "archived-order-replay", "telegram-photo-unique-1"
+        ))
         self.assertTrue(database.set_receipt(
-            first_order, "archived-file-1", "telegram-photo-unique-1"
+            first_order, "archived-file-2", "telegram-photo-unique-2"
         ))
         self.assertFalse(database.set_receipt(
-            second_order, "archived-file-2", "telegram-photo-unique-1"
+            second_order, "archived-file-3", "telegram-photo-unique-2"
         ))
 
-        invoice_id = database.create_wallet_topup_invoice(100, 5000)
+        # A receipt is globally unique across customer orders and top-up invoices.
+        other_user_invoice = database.create_wallet_topup_invoice(101, 6000)
         self.assertFalse(database.set_invoice_receipt(
-            invoice_id, "archived-file-3", "telegram-photo-unique-1"
-        ))
-        self.assertTrue(database.set_invoice_receipt(
-            invoice_id, "archived-file-4", "telegram-photo-unique-2"
+            other_user_invoice, "archived-file-4", "telegram-photo-unique-2"
         ))
 
     def test_purchase_cashback_is_not_given_without_a_live_subscription(self):
