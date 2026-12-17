@@ -130,15 +130,18 @@ def register(app, config):
     # =========================================================
 
     @app.on_message(
-        filters.private
-        & filters.text
-        & filters.regex("^⏸ کنترل فروش$"),
-        group=-20
+        filters.private & filters.text,
+        group=-18
     )
     async def store_control_message(
         client,
         message
     ):
+        # Run after both admin-input cancellation handlers (-20 and -19),
+        # but before any text-input workflow can consume this navigation tap.
+        command = _normalize_control_button(message.text)
+        if command not in {"⏸ کنترل فروش", "کنترل فروش"}:
+            return
 
         if not admin(
             message.from_user.id,
