@@ -5,9 +5,34 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from bot import helpers, remote_storage
+from app import _apply_config_defaults
 
 
 class ConfigSecretTests(unittest.TestCase):
+    def test_missing_legacy_config_keys_receive_defaults_without_overwriting_saved_values(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            defaults_path = os.path.join(temp_dir, "config.defaults.json")
+            with open(defaults_path, "w", encoding="utf-8") as target:
+                json.dump({
+                    "buy_enabled": True,
+                    "renew_enabled": True,
+                    "festival_enabled": False,
+                    "support_username": "@default_support",
+                }, target)
+
+            restored = {
+                "buy_enabled": False,
+                "support_username": "@custom_support",
+            }
+            merged = _apply_config_defaults(restored, defaults_path)
+
+        self.assertIs(merged, restored)
+        self.assertFalse(merged["buy_enabled"])
+        self.assertTrue(merged["renew_enabled"])
+        self.assertFalse(merged["festival_enabled"])
+        self.assertEqual(merged["support_username"], "@custom_support")
+
+
     def test_save_config_never_persists_api_credentials(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             path = os.path.join(temp_dir, "config.json")
