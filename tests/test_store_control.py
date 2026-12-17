@@ -30,5 +30,20 @@ class StoreControlPersistenceTests(unittest.TestCase):
         self.assertFalse(config["purchase_open"])
 
 
+    def test_store_control_button_normalizes_emoji_and_spacing(self):
+        self.assertEqual(
+            store_control._normalize_control_button("⏸️ کنترل فروش"),
+            "⏸ کنترل فروش"
+        )
+        self.assertEqual(
+            store_control._normalize_control_button("  ⏸ کنترل فروش  "),
+            "⏸ کنترل فروش"
+        )
+        self.assertEqual(
+            store_control._normalize_control_button("کنترل فروش"),
+            "کنترل فروش"
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
