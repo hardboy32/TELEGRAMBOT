@@ -718,6 +718,16 @@ def register(app, config):
 
         state = user_states.get(user_id)
 
+        # A main-menu tap cancels an unfinished text prompt instead of leaving
+        # an old input step armed. Preserve saved coupons and unpaid receipt flow.
+        if (
+            text in USER_NAVIGATION_TEXTS
+            and state
+            and state.get("step") not in ("waiting_receipt", "coupon_saved")
+        ):
+            user_states.pop(user_id, None)
+            state = None
+
         # Re-check feature switches while the user is inside an already-open
         # text workflow. A menu item may have been disabled after the list was sent.
         state_feature_key = _workflow_feature_key(state)
