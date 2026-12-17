@@ -652,6 +652,7 @@ def register(app, config):
                 "🏠 منوی اصلی",
                 reply_markup=_menu(config, query.from_user.id)
             )
+            await query.answer()
 
         else:
             await query.answer(
@@ -2218,6 +2219,9 @@ def register(app, config):
 
     @app.on_callback_query(filters.regex(r"^sub_qr_\d+$"))
     async def subscription_qr(client, query):
+        if not config.get("subscriptions_enabled", True):
+            await query.answer("⛔ بخش اشتراک‌های من فعلاً غیرفعال است.", show_alert=True)
+            return
         sub_id = int(query.data.rsplit("_", 1)[1])
         sub = get_subscription(sub_id)
         if not sub or int(sub["user_id"]) != query.from_user.id:
@@ -2247,6 +2251,9 @@ def register(app, config):
         filters.regex(r"^user_delete_sub_\d+$")
     )
     async def user_delete_subscription_prompt(client, query):
+        if not config.get("subscriptions_enabled", True):
+            await query.answer("⛔ بخش اشتراک‌های من فعلاً غیرفعال است.", show_alert=True)
+            return
         sub_id = int(query.data.rsplit("_", 1)[1])
         sub = get_subscription(sub_id)
         if not sub or int(sub["user_id"]) != query.from_user.id:
@@ -2268,6 +2275,9 @@ def register(app, config):
         filters.regex(r"^user_delete_sub_yes_\d+$")
     )
     async def user_delete_subscription_confirm(client, query):
+        if not config.get("subscriptions_enabled", True):
+            await query.answer("⛔ بخش اشتراک‌های من فعلاً غیرفعال است.", show_alert=True)
+            return
         sub_id = int(query.data.rsplit("_", 1)[1])
         if not delete_subscription(sub_id, user_id=query.from_user.id):
             await query.answer("❌ اشتراک پیدا نشد یا قبلاً حذف شده است.", show_alert=True)
@@ -2296,6 +2306,9 @@ def register(app, config):
 
         if not config.get("renew_enabled", True):
             await query.answer("⛔ تمدید فعلاً غیرفعال است.", show_alert=True)
+            return
+        if not config.get("renew_open", True):
+            await query.answer("⛔ تمدید فعلاً بسته است.", show_alert=True)
             return
 
         if not sub or sub["user_id"] != query.from_user.id:
