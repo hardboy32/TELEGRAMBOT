@@ -155,6 +155,7 @@ def register(app, config):
             "🎟️ کد تخفیف", "📜 تاریخچه سفارش‌ها", "👤 حساب من",
             "☎️ پشتیبانی", "📚 آموزش", "🎁 تست رایگان", "🎉 جشنواره",
             "🏠 منوی اصلی", "⬅️ بازگشت", "🏠 منوی کاربر",
+            "⏸ کنترل فروش",
         }
         if (message.text or "").strip() in navigation_labels:
             states.pop(user_id, None)
