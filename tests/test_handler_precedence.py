@@ -2,6 +2,8 @@ import ast
 from pathlib import Path
 import unittest
 
+from bot.user_handlers import _workflow_feature_key, _workflow_sales_gate_key
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -178,6 +180,35 @@ class HandlerPrecedenceTests(unittest.TestCase):
             _function("bot/admin_handlers.py", "buttons_keyboard")
         )
         self.assertIn('config.get(key, True)', keyboard_source)
+
+    def test_existing_customer_workflows_recheck_the_correct_feature_switch(self):
+        cases = (
+            ({"step": "pick_sub"}, "subscriptions_enabled"),
+            ({"step": "pick_tutorial"}, "tutorial_enabled"),
+            ({"step": "coupon"}, "coupon_enabled"),
+            ({"step": "coupon_saved"}, "coupon_enabled"),
+            ({"step": "pick_renew_sub"}, "renew_enabled"),
+            ({"step": "username", "order_type": "buy"}, "buy_enabled"),
+            ({"step": "pick_service", "order_type": "renew"}, "renew_enabled"),
+        )
+        for state, expected in cases:
+            with self.subTest(state=state):
+                self.assertEqual(_workflow_feature_key(state), expected)
+
+        self.assertIsNone(_workflow_feature_key({"step": "waiting_receipt"}))
+
+    def test_existing_sales_workflows_recheck_open_or_closed_store_state(self):
+        self.assertEqual(
+            _workflow_sales_gate_key({"step": "pick_service", "order_type": "buy"}),
+            "purchase_open",
+        )
+        self.assertEqual(
+            _workflow_sales_gate_key({"step": "confirm", "order_type": "renew"}),
+            "renew_open",
+        )
+        self.assertIsNone(
+            _workflow_sales_gate_key({"step": "waiting_receipt", "order_type": "buy"})
+        )
 
     def test_start_and_admin_commands_reset_stale_input_states(self):
         for path, name in (
