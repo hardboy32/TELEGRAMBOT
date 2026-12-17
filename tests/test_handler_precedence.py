@@ -206,6 +206,11 @@ class HandlerPrecedenceTests(unittest.TestCase):
             _workflow_sales_gate_key({"step": "confirm", "order_type": "renew"}),
             "renew_open",
         )
+        # Legacy renew-confirm records do not always persist order_type.
+        self.assertEqual(
+            _workflow_sales_gate_key({"step": "renew_confirm"}),
+            "renew_open",
+        )
         self.assertIsNone(
             _workflow_sales_gate_key({"step": "waiting_receipt", "order_type": "buy"})
         )
