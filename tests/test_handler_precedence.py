@@ -110,6 +110,29 @@ class HandlerPrecedenceTests(unittest.TestCase):
         self.assertEqual(sorted(all_labels - admin_navigation), [])
         self.assertEqual(sorted(all_labels - ali_navigation), [])
 
+    def test_card_and_wallet_confirmation_callbacks_share_per_user_lock(self):
+        for handler in (
+            "confirm_wallet_order",
+            "confirm_order",
+            "confirm_wallet_renew",
+            "confirm_renew",
+        ):
+            with self.subTest(handler=handler):
+                function = _function("bot/user_handlers.py", handler)
+                self.assertTrue(
+                    any(
+                        isinstance(
+                            decorator.func if isinstance(decorator, ast.Call) else decorator,
+                            ast.Name,
+                        )
+                        and (
+                            decorator.func if isinstance(decorator, ast.Call) else decorator
+                        ).id == "serialize_user_order_action"
+                        for decorator in function.decorator_list
+                    ),
+                    f"{handler} must serialize against other order actions for the same customer",
+                )
+
     def test_start_and_admin_commands_reset_stale_input_states(self):
         for path, name in (
             ("bot/admin_handlers.py", "cancel_admin_input_on_customer_navigation"),
