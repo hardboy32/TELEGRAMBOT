@@ -1086,6 +1086,39 @@ def _cleanup_extract_root(
         pass
 
 
+def _validate_database_snapshot(database_path):
+    """Reject corrupt or unrelated SQLite files before replacing the live DB."""
+    if not os.path.isfile(database_path) or os.path.getsize(database_path) <= 0:
+        raise RuntimeError("Database snapshot is missing or empty.")
+
+    connection = None
+    try:
+        connection = sqlite3.connect(
+            f"file:{os.path.abspath(database_path)}?mode=ro",
+            uri=True,
+            timeout=10,
+        )
+        integrity = connection.execute("PRAGMA integrity_check").fetchone()
+        if not integrity or integrity[0] != "ok":
+            raise RuntimeError("Remote database failed integrity_check.")
+
+        users_table = connection.execute(
+            "SELECT 1 FROM sqlite_master "
+            "WHERE type = 'table' AND name = 'users' LIMIT 1"
+        ).fetchone()
+        if users_table is None:
+            raise RuntimeError(
+                "Remote database is valid SQLite but has no users table."
+            )
+    except sqlite3.Error as exc:
+        raise RuntimeError(f"Remote database snapshot is unreadable: {exc}") from exc
+    finally:
+        if connection is not None:
+            connection.close()
+
+    return True
+
+
 async def _restore_database_from_message(message):
     """Restore either the new raw SQLite backup or a legacy ZIP backup."""
     extract_root = "data/.remote_db_restore"
@@ -1109,14 +1142,9 @@ async def _restore_database_from_message(message):
         if not os.path.isfile(extracted_db):
             raise RuntimeError("Restored database is missing.")
 
-        # Validate the downloaded database before replacing the live one.
-        check = sqlite3.connect(extracted_db, timeout=30)
-        try:
-            result = check.execute("PRAGMA integrity_check").fetchone()
-            if not result or result[0] != "ok":
-                raise RuntimeError("Remote database failed integrity_check.")
-        finally:
-            check.close()
+        # Validate SQLite integrity and the required app schema before
+        # replacing the live database, preserving current data on bad snapshots.
+        _validate_database_snapshot(extracted_db)
 
         # Keep one recovery copy during replacement only; remove it after the
         # restored database is in place to avoid permanently doubling disk use.
@@ -1262,6 +1290,15 @@ async def _restore_legacy_combined_state():
                     legacy_root,
                     "config.json"
                 )
+
+                # Validate both legacy archive members before replacing either
+                # live file. A well-formed ZIP can still contain an unrelated
+                # or incomplete SQLite database/configuration.
+                _validate_database_snapshot(legacy_db)
+                with open(legacy_config, "r", encoding="utf-8") as config_file:
+                    candidate_config = json.load(config_file)
+                if not isinstance(candidate_config, dict):
+                    raise RuntimeError("Legacy remote config is not a JSON object.")
 
                 if os.path.exists(
                     DB_PATH
