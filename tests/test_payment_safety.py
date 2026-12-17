@@ -362,6 +362,22 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertEqual(invoice["paid_amount"], 1000)
         self.assertEqual([p["amount"] for p in database.get_invoice_payments(invoice_id)], [400, 600])
 
+    def test_invoice_approval_rejects_amount_above_remaining_balance(self):
+        invoice_id = database.create_invoice(100, "Exact invoice", 1000)
+        self.assertTrue(database.set_invoice_receipt(invoice_id, "exact-receipt"))
+        self.assertFalse(
+            database.mark_invoice_paid(invoice_id, created_by=9, paid_amount=1500)
+        )
+        invoice = database.get_invoice(invoice_id)
+        self.assertEqual(invoice["status"], "pending")
+        self.assertEqual(invoice["paid_amount"], 0)
+        self.assertEqual(database.get_invoice_payments(invoice_id), [])
+        self.assertTrue(
+            database.mark_invoice_paid(invoice_id, created_by=9, paid_amount=1000)
+        )
+        self.assertEqual(database.get_invoice( invoice_id )["paid_amount"], 1000)
+
+
     def test_zero_amount_invoice_can_be_completed_without_zero_payment_row(self):
         invoice_id = database.create_invoice(100, "Zero invoice", 0)
         self.assertTrue(database.mark_invoice_paid(invoice_id))
