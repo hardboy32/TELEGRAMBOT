@@ -15,6 +15,7 @@ from bot.state_store import PersistentStateMap
 
 
 states = PersistentStateMap("ali_admin", ttl_seconds=30 * 60)
+_admin_states = PersistentStateMap("admin", ttl_seconds=24 * 60 * 60)
 _GB = 1024 ** 3
 
 
@@ -203,6 +204,8 @@ def register(app, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
         states.pop(query.from_user.id, None)
+        # Clear any unfinished main-admin prompt before starting this panel.
+        _admin_states.pop(query.from_user.id, None)
         await query.message.edit_text("🛰️ مدیریت هرمس\n\nعملیات مدیریتی مستقیماً روی پنل هرمس انجام می‌شود.", reply_markup=_home_keyboard())
         await query.answer()
 
