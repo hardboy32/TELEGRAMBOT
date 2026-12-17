@@ -149,15 +149,52 @@ def register(app, config):
         user_id = message.from_user.id
         if not admin(user_id, config):
             return
+        # Leave unfinished AliHapp input before any menu or command handler.
+        text = " ".join(
+            (message.text or "").replace("\\ufe0e", "").replace("\\ufe0f", "")
+            .replace("\\u200b", "").replace("\\u200e", "").replace("\\u200f", "")
+            .split()
+        )
+        if text in {"/start", "/admin"}:
+            states.pop(user_id, None)
+            return
+
         navigation_labels = {
-            "🛒 خرید سرویس", "🔄 تمدید", "💰 کیف پول",
-            "📦 اشتراک‌های من", "📊 وضعیت اشتراک", "👥 دعوت دوستان",
-            "🎟️ کد تخفیف", "📜 تاریخچه سفارش‌ها", "👤 حساب من",
-            "☎️ پشتیبانی", "📚 آموزش", "🎁 تست رایگان", "🎉 جشنواره",
-            "🏠 منوی اصلی", "⬅️ بازگشت", "🏠 منوی کاربر",
+            "🛒 خرید سرویس",
+            "🔄 تمدید",
+            "💰 کیف پول",
+            "📦 اشتراک‌های من",
+            "📊 وضعیت اشتراک",
+            "👥 دعوت دوستان",
+            "🎟️ کد تخفیف",
+            "📜 تاریخچه سفارش‌ها",
+            "👤 حساب من",
+            "☎️ پشتیبانی",
+            "📚 آموزش",
+            "⚙️ پنل مدیریت",
             "⏸ کنترل فروش",
+            "🎁 تست رایگان",
+            "🎉 جشنواره",
+            "🏠 منوی اصلی",
+            "⬅️ بازگشت",
+            "❌ لغو سفارش",
+            "🏠 منوی کاربر",
+            "🧾 سفارش‌های در انتظار",
+            "📦 مدیریت سرویس‌ها",
+            "👥 کاربران",
+            "📊 آمار",
+            "🎁 پاداش‌های دعوت",
+            "📢 پیام همگانی",
+            "⚙️ تنظیمات دکمه‌ها",
+            "💳 تنظیمات پرداخت",
+            "💰 قیمت هر گیگ",
+            "💰 تنظیمات مالی",
+            "🤝 مدیریت همکاران",
+            "📚 مدیریت آموزش",
+            "💾 پشتیبان‌گیری",
+            "♻️ بازگردانی بکاپ",
         }
-        if (message.text or "").strip() in navigation_labels:
+        if text in navigation_labels:
             states.pop(user_id, None)
 
     @app.on_callback_query(filters.regex(r"^ali_admin_home$"))
