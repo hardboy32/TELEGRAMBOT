@@ -289,10 +289,11 @@ def _workflow_sales_gate_key(state):
     if not state:
         return None
     step = state.get("step")
-    if step not in (
-        "pick_renew_sub", "pick_service", "username",
-        "custom_volume", "confirm", "renew_confirm", "renew_username",
-    ):
+    # Renewal selection/confirmation states are renewal-only even in
+    # legacy workflow records that predate the explicit order_type field.
+    if step in ("pick_renew_sub", "renew_confirm", "renew_username"):
+        return "renew_open"
+    if step not in ("pick_service", "username", "custom_volume", "confirm"):
         return None
     return "renew_open" if state.get("order_type") == "renew" else "purchase_open"
 
