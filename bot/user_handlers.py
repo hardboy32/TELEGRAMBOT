@@ -266,6 +266,47 @@ def _menu(config, user_id):
     )
 
 
+def _workflow_feature_key(state):
+    """Return the feature toggle that owns an active customer workflow."""
+    if not state:
+        return None
+    step = state.get("step")
+    if step in ("coupon", "coupon_saved"):
+        return "coupon_enabled"
+    if step == "pick_tutorial":
+        return "tutorial_enabled"
+    if step == "pick_sub":
+        return "subscriptions_enabled"
+    if step in ("pick_renew_sub", "renew_confirm", "renew_username"):
+        return "renew_enabled"
+    if step in ("pick_service", "username", "custom_volume", "confirm"):
+        return "renew_enabled" if state.get("order_type") == "renew" else "buy_enabled"
+    return None
+
+
+def _workflow_sales_gate_key(state):
+    """Return the open/closed sales gate for an active purchase/renewal flow."""
+    if not state:
+        return None
+    step = state.get("step")
+    if step not in (
+        "pick_renew_sub", "pick_service", "username",
+        "custom_volume", "confirm", "renew_confirm", "renew_username",
+    ):
+        return None
+    return "renew_open" if state.get("order_type") == "renew" else "purchase_open"
+
+
+USER_NAVIGATION_TEXTS = {
+    "🛒 خرید سرویس", "🔄 تمدید", "💰 کیف پول", "📦 اشتراک‌های من",
+    "📊 وضعیت اشتراک", "👥 دعوت دوستان", "🎟️ کد تخفیف",
+    "📜 تاریخچه سفارش‌ها", "👤 حساب من", "☎️ پشتیبانی",
+    "📚 آموزش", "⚙️ پنل مدیریت", "⏸ کنترل فروش", "🎁 تست رایگان",
+    "🎉 جشنواره", "🏠 منوی اصلی", "⬅️ بازگشت",
+    "❌ لغو سفارش", "🏠 منوی کاربر",
+}
+
+
 def _remember_receipt_target(user_id, order_id):
     waiting = [
         item for item in get_user_orders(user_id)
@@ -677,6 +718,38 @@ def register(app, config):
 
         state = user_states.get(user_id)
 
+        # Re-check feature switches while the user is inside an already-open
+        # text workflow. A menu item may have been disabled after the list was sent.
+        state_feature_key = _workflow_feature_key(state)
+        if state_feature_key == "coupon_enabled" and not config.get("coupon_enabled", True):
+            user_states.pop(user_id, None)
+            state = None
+        elif (
+            state_feature_key
+            and text not in USER_NAVIGATION_TEXTS
+            and not config.get(state_feature_key, True)
+        ):
+            user_states.pop(user_id, None)
+            await message.reply_text(
+                "⛔ این بخش در حال حاضر توسط مدیریت غیرفعال شده است.",
+                reply_markup=_menu(config, user_id)
+            )
+            return
+
+        sales_gate_key = _workflow_sales_gate_key(state)
+        if (
+            sales_gate_key
+            and text not in USER_NAVIGATION_TEXTS
+            and not config.get(sales_gate_key, True)
+        ):
+            user_states.pop(user_id, None)
+            gate_label = "تمدید" if sales_gate_key == "renew_open" else "فروش"
+            await message.reply_text(
+                f"⛔ {gate_label} در حال حاضر بسته است.",
+                reply_markup=_menu(config, user_id)
+            )
+            return
+
         # Hiding a menu button is not access control: enforce feature toggles
         # on manually typed button labels as well.
         feature_by_text = {
@@ -693,6 +766,9 @@ def register(app, config):
         }
         feature_key = feature_by_text.get(text)
         if feature_key and not config.get(feature_key, True):
+            if state and _workflow_feature_key(state) == feature_key:
+                user_states.pop(user_id, None)
+                state = None
             await message.reply_text(
                 "⛔ این بخش فعلاً توسط مدیریت غیرفعال شده است.",
                 reply_markup=_menu(config, user_id)
@@ -702,6 +778,7 @@ def register(app, config):
         if text == "🛒 خرید سرویس":
 
             if not config.get("buy_enabled", True):
+                user_states.pop(user_id, None)
                 await message.reply_text("⛔ گزینه خرید سرویس فعلاً غیرفعال است.", reply_markup=_menu(config, user_id))
                 return
             if not AliHappClient().configured:
@@ -744,6 +821,7 @@ def register(app, config):
         if text == "🔄 تمدید":
 
             if not config.get("renew_enabled", True):
+                user_states.pop(user_id, None)
                 await message.reply_text("⛔ گزینه تمدید فعلاً غیرفعال است.", reply_markup=_menu(config, user_id))
                 return
 
