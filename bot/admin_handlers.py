@@ -4738,7 +4738,7 @@ def register(app, config):
         filters.private & (
             filters.document | filters.video | filters.animation
         ),
-        group=-2
+        group=-3
     )
     async def admin_media(client, message):
 
