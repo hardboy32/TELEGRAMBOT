@@ -4209,20 +4209,31 @@ def register(app, config):
             1
         )
 
-        if key not in config:
-
+        allowed_keys = {
+            "buy_enabled", "renew_enabled", "subscriptions_enabled",
+            "status_enabled", "referral_enabled", "coupon_enabled",
+            "order_history_enabled", "account_enabled", "support_enabled",
+            "tutorial_enabled", "free_test_enabled", "festival_enabled",
+        }
+        if key not in allowed_keys or key not in config:
             await query.answer(
-                "❌ تنظیمات پیدا نشد.",
+                "❌ این تنظیم دکمه معتبر نیست.",
                 show_alert=True
             )
-
             return
 
-        config[key] = not bool(
-            config.get(key, False)
-        )
-
-        save_config(config)
+        previous = config.get(key, False)
+        config[key] = not bool(previous)
+        try:
+            save_config(config)
+        except Exception as exc:
+            config[key] = previous
+            print(f"Admin button setting save failed for {key}: {exc}")
+            await query.answer(
+                "❌ ذخیره تنظیم انجام نشد؛ وضعیت قبلی حفظ شد.",
+                show_alert=True
+            )
+            return
 
         await query.message.edit_text(
             "⚙️ تنظیمات دکمه‌های کاربر",
