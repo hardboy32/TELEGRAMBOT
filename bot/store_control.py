@@ -172,7 +172,7 @@ def register(app, config):
         filters.private
         & filters.text
         & filters.regex("^🛒 خرید سرویس$"),
-        group=-20
+        group=-17
     )
     async def purchase_gate(
         client,
@@ -196,7 +196,7 @@ def register(app, config):
         filters.private
         & filters.text
         & filters.regex("^🔄 تمدید$"),
-        group=-20
+        group=-17
     )
     async def renew_gate(
         client,
