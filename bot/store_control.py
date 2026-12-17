@@ -123,6 +123,14 @@ def _control_text(config):
     )
 
 
+def _normalize_control_button(value):
+    """Normalize Telegram emoji and whitespace variations for the store button."""
+    text = str(value or "")
+    for character in ("\ufe0e", "\ufe0f", "\u200b", "\u200e", "\u200f"):
+        text = text.replace(character, "")
+    return " ".join(text.split())
+
+
 def register(app, config):
 
     # =========================================================
