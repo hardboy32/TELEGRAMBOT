@@ -133,6 +133,52 @@ class HandlerPrecedenceTests(unittest.TestCase):
                     f"{handler} must serialize against other order actions for the same customer",
                 )
 
+    def test_existing_callbacks_obey_feature_and_sales_gates(self):
+        for handler in (
+            "subscription_qr",
+            "user_delete_subscription_prompt",
+            "user_delete_subscription_confirm",
+        ):
+            with self.subTest(handler=handler):
+                source = ast.get_source_segment(
+                    (ROOT / "bot/user_handlers.py").read_text(encoding="utf-8"),
+                    _function("bot/user_handlers.py", handler)
+                )
+                self.assertIn('"subscriptions_enabled"', source)
+
+        renew_source = ast.get_source_segment(
+            (ROOT / "bot/user_handlers.py").read_text(encoding="utf-8"),
+            _function("bot/user_handlers.py", "renew_selected")
+        )
+        self.assertIn('"renew_open"', renew_source)
+
+    def test_admin_feature_toggle_is_allowlisted_and_has_consistent_default(self):
+        function = _function("bot/admin_handlers.py", "admin_toggle")
+        allowlist = None
+        for node in ast.walk(function):
+            if isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == "allowed_keys"
+                for target in node.targets
+            ):
+                allowlist = set(ast.literal_eval(node.value))
+                break
+        self.assertIsNotNone(allowlist)
+        self.assertEqual(
+            allowlist,
+            {
+                "buy_enabled", "renew_enabled", "subscriptions_enabled",
+                "status_enabled", "referral_enabled", "coupon_enabled",
+                "order_history_enabled", "account_enabled", "support_enabled",
+                "tutorial_enabled", "free_test_enabled", "festival_enabled",
+            },
+        )
+
+        keyboard_source = ast.get_source_segment(
+            (ROOT / "bot/admin_handlers.py").read_text(encoding="utf-8"),
+            _function("bot/admin_handlers.py", "buttons_keyboard")
+        )
+        self.assertIn('config.get(key, True)', keyboard_source)
+
     def test_start_and_admin_commands_reset_stale_input_states(self):
         for path, name in (
             ("bot/admin_handlers.py", "cancel_admin_input_on_customer_navigation"),
