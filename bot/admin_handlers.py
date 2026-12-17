@@ -623,7 +623,7 @@ def buttons_keyboard(config):
     rows = []
 
     for key, title in items:
-        enabled = bool(config.get(key, False))
+        enabled = bool(config.get(key, True))
         status = "🟢" if enabled else "🔴"
 
         rows.append(
