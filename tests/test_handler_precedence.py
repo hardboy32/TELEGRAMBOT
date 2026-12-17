@@ -210,6 +210,31 @@ class HandlerPrecedenceTests(unittest.TestCase):
             _workflow_sales_gate_key({"step": "waiting_receipt", "order_type": "buy"})
         )
 
+    def test_switching_between_admin_panels_clears_the_other_persistent_state(self):
+        admin_home = _function("bot/admin_handlers.py", "admin_home")
+        ali_home = _function("bot/ali_admin.py", "ali_admin_home")
+
+        self.assertTrue(
+            any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "pop"
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "_ali_admin_states"
+                for node in ast.walk(admin_home)
+            )
+        )
+        self.assertTrue(
+            any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "pop"
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "_admin_states"
+                for node in ast.walk(ali_home)
+            )
+        )
+
     def test_start_and_admin_commands_reset_stale_input_states(self):
         for path, name in (
             ("bot/admin_handlers.py", "cancel_admin_input_on_customer_navigation"),
