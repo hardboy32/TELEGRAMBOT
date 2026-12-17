@@ -94,6 +94,7 @@ from bot.database import (
 from bot.state_store import PersistentStateMap
 
 admin_states = PersistentStateMap("admin", ttl_seconds=24 * 60 * 60)
+_ali_admin_states = PersistentStateMap("ali_admin", ttl_seconds=30 * 60)
 
 def _is_definite_api_rejection(exc):
     # Refund only when the provider explicitly rejected the request.
@@ -1743,6 +1744,9 @@ def register(app, config):
             query.from_user.id,
             None
         )
+        # The AliHapp panel has its own persistent text workflow namespace.
+        # Returning to the main admin panel must cancel that state too.
+        _ali_admin_states.pop(query.from_user.id, None)
 
         await query.message.edit_text(
             "⚙️ پنل مدیریت — از دکمه‌های پایین استفاده کنید."
