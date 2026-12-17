@@ -88,6 +88,25 @@ def _secret_value(name, config, dotenv_values):
     return value or None
 
 
+def _apply_config_defaults(config, defaults_path=None):
+    """Fill keys missing from older configs without overwriting saved choices."""
+    path = defaults_path or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "config.defaults.json",
+    )
+    try:
+        with open(path, "r", encoding="utf-8") as defaults_file:
+            defaults = json.load(defaults_file)
+    except (OSError, ValueError) as exc:
+        print(f"Warning: could not read config defaults: {exc}")
+        return config
+
+    if isinstance(defaults, dict):
+        for key, value in defaults.items():
+            config.setdefault(key, value)
+    return config
+
+
 def load_config():
 
     if not os.path.exists(
@@ -105,6 +124,10 @@ def load_config():
     ) as f:
 
         config = json.load(f)
+
+    # Merge newly introduced defaults into configs restored from older releases.
+    # setdefault preserves every setting the admin has already chosen.
+    config = _apply_config_defaults(config)
 
     # Keep the admin's persisted feature-toggle choice across restarts.
     config.setdefault("free_test_enabled", True)
