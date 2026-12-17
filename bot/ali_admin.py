@@ -446,7 +446,7 @@ def register(app, config):
         await query.message.edit_text(labels[action], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("لغو", callback_data="ali_admin_home")]]))
         await query.answer()
 
-    @app.on_message(filters.private & filters.text, group=-2)
+    @app.on_message(filters.private & filters.text, group=-3)
     async def ali_admin_text(client, message):
         user_id = message.from_user.id
         if not admin(user_id, config):
