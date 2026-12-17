@@ -2626,7 +2626,9 @@ def mark_invoice_paid(invoice_id, created_by=None, paid_amount=None):
     # The receipt being approved covers the outstanding amount, not the
     # invoice's original total a second time after prior partial payments.
     amount = remaining if paid_amount is None else int(paid_amount)
-    if amount < remaining or amount < 0:
+    # An explicitly supplied approval amount must match the exact outstanding
+    # balance; accepting more would record an overpayment in the invoice ledger.
+    if amount != remaining or amount < 0:
         conn.rollback()
         conn.close()
         return False
