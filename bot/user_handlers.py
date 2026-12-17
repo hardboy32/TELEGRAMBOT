@@ -317,7 +317,6 @@ async def _reconfirm_if_price_changed(query, user_id, state, service, discount, 
     return True
 
 
-@serialize_user_order_action(lambda client, query, user_id, state, order_type, config: user_id)
 async def _finish_wallet_order(client, query, user_id, state, order_type, config):
     if state.get("wallet_processing"):
         await query.answer("پرداخت شما در حال پردازش است.", show_alert=True)
@@ -1704,6 +1703,7 @@ def register(app, config):
     @app.on_callback_query(
         filters.regex("^confirm_wallet_order$")
     )
+    @serialize_user_order_action(lambda client, query: query.from_user.id)
     async def confirm_wallet_order(client, query):
         user_id = query.from_user.id
         state = user_states.get(user_id)
@@ -1721,6 +1721,7 @@ def register(app, config):
     @app.on_callback_query(
         filters.regex("^confirm_order$")
     )
+    @serialize_user_order_action(lambda client, query: query.from_user.id)
     async def confirm_order(client, query):
 
         user_id = query.from_user.id
@@ -2415,6 +2416,7 @@ def register(app, config):
     @app.on_callback_query(
         filters.regex("^confirm_wallet_renew$")
     )
+    @serialize_user_order_action(lambda client, query: query.from_user.id)
     async def confirm_wallet_renew(client, query):
         user_id = query.from_user.id
         state = user_states.get(user_id)
@@ -2429,6 +2431,7 @@ def register(app, config):
     @app.on_callback_query(
         filters.regex("^confirm_renew$")
     )
+    @serialize_user_order_action(lambda client, query: query.from_user.id)
     async def confirm_renew(client, query):
 
         user_id = query.from_user.id
