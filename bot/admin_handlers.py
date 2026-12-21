@@ -2261,6 +2261,15 @@ def register(app, config):
 
             return
 
+        if (not _is_primary_admin(query.from_user.id, config)
+                and (order.get("status") != "pending"
+                     or not str(order.get("receipt_file_id") or "").strip())):
+            await query.answer(
+                "این سفارش رسیدِ در انتظار بررسی ندارد.",
+                show_alert=True
+            )
+            return
+
         order_type = order.get(
             "order_type",
             "buy"
