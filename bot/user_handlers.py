@@ -43,6 +43,7 @@ from bot.database import (
 
 from bot.helpers import (
     admin,
+    primary_admin,
     calc,
     referral_link,
     normalize_username,
@@ -275,7 +276,7 @@ def _wallet_transactions_text(entries, offset):
 def _menu(config, user_id):
     return main_menu(
         config,
-        is_admin=admin(user_id, config)
+        is_admin=primary_admin(user_id, config)
     )
 
 
@@ -661,7 +662,7 @@ def register(app, config):
             ),
             reply_markup=main_menu(
                 config,
-                is_admin=admin(message.from_user.id, config)
+                is_admin=primary_admin(message.from_user.id, config)
             )
         )
 
