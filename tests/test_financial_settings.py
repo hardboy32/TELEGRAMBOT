@@ -64,6 +64,7 @@ class FinancialSettingsTests(unittest.TestCase):
 
     def test_financial_summary_supports_older_paid_invoices(self):
         invoice_id = database.create_invoice(100, "Legacy invoice", 70000)
+        self.assertTrue(database.set_invoice_receipt(invoice_id, "legacy-invoice-receipt"))
         self.assertTrue(database.mark_invoice_paid(invoice_id, created_by=9))
         conn = database.get_connection()
         conn.execute(
@@ -88,6 +89,7 @@ class FinancialSettingsTests(unittest.TestCase):
             discount_percent=0, final_price=50000, volume_gb=10
         )
         invoice_id = database.create_invoice(100, "Service invoice", 70000)
+        self.assertTrue(database.set_invoice_receipt(invoice_id, "service-invoice-receipt"))
         self.assertTrue(database.mark_invoice_paid(invoice_id, created_by=9))
         summary = database.get_user_financial_summary(100)
         self.assertEqual(summary["wallet_spent"], 50000)
