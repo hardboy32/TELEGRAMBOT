@@ -5,7 +5,7 @@ from pyrogram import filters, StopPropagation
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
 from bot.alihapp import AliHappClient, AliHappError, extract_user_data
-from bot.helpers import admin
+from bot.helpers import primary_admin
 from bot.database import (
     search_subscriptions,
     update_subscriptions_status_by_username,
@@ -148,7 +148,7 @@ def register(app, config):
     )
     async def cancel_ali_admin_input_on_customer_navigation(client, message):
         user_id = message.from_user.id
-        if not admin(user_id, config):
+        if not primary_admin(user_id, config):
             return
         # Leave unfinished AliHapp input before any menu or command handler.
         text = " ".join(
@@ -200,7 +200,7 @@ def register(app, config):
 
     @app.on_callback_query(filters.regex(r"^ali_admin_home$"))
     async def ali_admin_home(client, query):
-        if not admin(query.from_user.id, config):
+        if not primary_admin(query.from_user.id, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
         states.pop(query.from_user.id, None)
@@ -211,7 +211,7 @@ def register(app, config):
 
     @app.on_callback_query(filters.regex(r"^ali_admin_local_search$"))
     async def ali_admin_local_search(client, query):
-        if not admin(query.from_user.id, config):
+        if not primary_admin(query.from_user.id, config):
             return
         states[query.from_user.id] = {"step": "local_search"}
         await query.message.edit_text(
@@ -222,7 +222,7 @@ def register(app, config):
 
     @app.on_callback_query(filters.regex(r"^ali_admin_local_\d+$"))
     async def ali_admin_local_open(client, query):
-        if not admin(query.from_user.id, config):
+        if not primary_admin(query.from_user.id, config):
             return
         from bot.database import get_subscription
         sub_id = int(query.data.rsplit("_", 1)[1])
@@ -237,7 +237,7 @@ def register(app, config):
 
     @app.on_callback_query(filters.regex(r"^ali_admin_bulk_start$"))
     async def ali_admin_bulk_start(client, query):
-        if not admin(query.from_user.id, config):
+        if not primary_admin(query.from_user.id, config):
             return
         states[query.from_user.id] = {"step": "bulk_users"}
         await query.message.edit_text(
@@ -249,7 +249,7 @@ def register(app, config):
 
     @app.on_callback_query(filters.regex(r"^ali_admin_bulk_confirm$"))
     async def ali_admin_bulk_confirm(client, query):
-        if not admin(query.from_user.id, config):
+        if not primary_admin(query.from_user.id, config):
             return
         state = states.get(query.from_user.id) or {}
         usernames = state.get("usernames") or []
@@ -283,7 +283,7 @@ def register(app, config):
 
     @app.on_callback_query(filters.regex(r"^ali_admin_search$"))
     async def ali_admin_search(client, query):
-        if not admin(query.from_user.id, config):
+        if not primary_admin(query.from_user.id, config):
             return
         states[query.from_user.id] = {"step": "search"}
         await query.message.edit_text("نام کاربری اشتراک را بفرستید تا اطلاعات زنده آن از هرمس دریافت شود.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("لغو", callback_data="ali_admin_home")]]))
@@ -291,7 +291,7 @@ def register(app, config):
 
     @app.on_callback_query(filters.regex(r"^ali_admin_stats$"))
     async def ali_admin_stats(client, query):
-        if not admin(query.from_user.id, config):
+        if not primary_admin(query.from_user.id, config):
             return
         await query.answer("در حال دریافت آمار...")
         try:
@@ -325,7 +325,7 @@ def register(app, config):
 
     @app.on_callback_query(filters.regex(r"^ali_admin_diagnostics$"))
     async def ali_admin_diagnostics(client, query):
-        if not admin(query.from_user.id, config):
+        if not primary_admin(query.from_user.id, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
 
@@ -395,7 +395,7 @@ def register(app, config):
 
     @app.on_callback_query(filters.regex(r"^ali_admin_group$"))
     async def ali_admin_group(client, query):
-        if not admin(query.from_user.id, config):
+        if not primary_admin(query.from_user.id, config):
             return
         try:
             api = AliHappClient()
@@ -413,7 +413,7 @@ def register(app, config):
 
     @app.on_callback_query(filters.regex(r"^ali_admin_(pause|resume|reset)_([A-Za-z0-9_-]{1,32})$"))
     async def ali_admin_user_action(client, query):
-        if not admin(query.from_user.id, config):
+        if not primary_admin(query.from_user.id, config):
             return
         _, _, action, username = query.data.split("_", 3)
         try:
@@ -437,7 +437,7 @@ def register(app, config):
 
     @app.on_callback_query(filters.regex(r"^ali_admin_(addvol|limit|days)_([A-Za-z0-9_-]{1,32})$"))
     async def ali_admin_user_edit_prompt(client, query):
-        if not admin(query.from_user.id, config):
+        if not primary_admin(query.from_user.id, config):
             return
         _, _, action, username = query.data.split("_", 3)
         labels = {
@@ -452,7 +452,7 @@ def register(app, config):
     @app.on_message(filters.private & filters.text, group=-3)
     async def ali_admin_text(client, message):
         user_id = message.from_user.id
-        if not admin(user_id, config):
+        if not primary_admin(user_id, config):
             return
         state = states.get(user_id)
         if not state:
