@@ -55,6 +55,22 @@ def service_name_from_volume(volume_gb):
     return f"{volume}GB"
 
 
+def service_name_from_volume(volume_gb):
+    """Create the standard package label from its traffic allowance."""
+    volume = int(volume_gb)
+    if volume < 1:
+        raise ValueError("حجم سرویس باید بیشتر از صفر باشد.")
+    return f"{volume}GB"
+
+
+def service_name_after_volume_change(current_name, current_volume, new_volume):
+    """Keep custom labels; update labels that were generated from the old volume."""
+    old_default = service_name_from_volume(current_volume)
+    if str(current_name or "").strip().casefold() == old_default.casefold():
+        return service_name_from_volume(new_volume)
+    return str(current_name or "").strip()
+
+
 def format_price(value):
     try:
         return f"{int(value):,}"
