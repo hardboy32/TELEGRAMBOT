@@ -5103,7 +5103,7 @@ def register(app, config):
                         recipients = _configured_admin_ids(config)
                         for admin_id in recipients:
                             try:
-                                await client.send_message(
+                                await app.send_message(
                                     admin_id,
                                     "⏱️ سفارش با تنظیم تأیید خودکار تأیید شد.\n"
                                     f"🧾 سفارش: #{order_id}\n"
@@ -5117,7 +5117,7 @@ def register(app, config):
                         async def _reply_to_admins(message_text, **kwargs):
                             for admin_id in recipients:
                                 try:
-                                    await client.send_message(admin_id, message_text, **kwargs)
+                                    await app.send_message(admin_id, message_text, **kwargs)
                                 except Exception as notify_error:
                                     print(f"Auto approval result notification failed #{order_id} for {admin_id}: {notify_error}")
 
@@ -5130,7 +5130,7 @@ def register(app, config):
                             answer=_answer_auto,
                         )
                         try:
-                            await _provision_approved_order(client, auto_query, order_id)
+                            await _provision_approved_order(app, auto_query, order_id)
                         except Exception as provision_error:
                             print(f"Auto-approved order provisioning failed #{order_id}: {provision_error}")
             except asyncio.CancelledError:
