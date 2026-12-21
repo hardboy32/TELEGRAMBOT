@@ -636,7 +636,7 @@ def delete_service(service_id):
     return True
 
 
-def record_invoice_partial_payment(invoice_id, amount, created_by=None):
+def record_invoice_partial_payment(invoice_id, amount, created_by=None, expected_receipt_file_id=None):
     amount = int(amount)
     if amount <= 0:
         raise ValueError("مبلغ پرداخت باید بیشتر از صفر باشد.")
@@ -645,11 +645,19 @@ def record_invoice_partial_payment(invoice_id, amount, created_by=None):
     cur.execute("BEGIN IMMEDIATE")
     row = cur.execute("SELECT * FROM invoices WHERE id = ?", (invoice_id,)).fetchone()
     if (not row or row["status"] != "pending"
-            or not str(row["receipt_file_id"] or "").strip()):
+            or not str(row["receipt_file_id"] or "").strip()
+            or (expected_file_id is not None
+                and str(row["receipt_file_id"]) != str(expected_file_id))):
         conn.rollback()
         conn.close()
         return None
     invoice = dict(row)
+    current_receipt = str(invoice.get("receipt_file_id") or "")
+    if (expected_receipt_file_id is not None
+            and current_receipt != str(expected_receipt_file_id)):
+        conn.rollback()
+        conn.close()
+        return None
     other_order = cur.execute(
         "SELECT id FROM orders WHERE user_id = ? AND status = 'pending' LIMIT 1",
         (invoice["user_id"],)
@@ -2667,7 +2675,7 @@ def set_invoice_receipt(invoice_id, file_id, file_unique_id=None):
     return bool(changed)
 
 
-def reject_invoice_receipt(invoice_id):
+def reject_invoice_receipt(invoice_id, expected_file_id=None):
     """Reject only the current receipt, keeping the invoice and accepted partial payments."""
     conn = get_connection()
     cur = conn.cursor()
@@ -2695,7 +2703,7 @@ def reject_invoice_receipt(invoice_id):
     return changed
 
 
-def mark_invoice_paid(invoice_id, created_by=None, paid_amount=None):
+def mark_invoice_paid(invoice_id, created_by=None, paid_amount=None, expected_receipt_file_id=None):
     """Settle an invoice once, and apply the captured prior balance exactly once."""
     conn = get_connection()
     cur = conn.cursor()
@@ -2706,6 +2714,11 @@ def mark_invoice_paid(invoice_id, created_by=None, paid_amount=None):
         conn.close()
         return False
     invoice = dict(row)
+    if (expected_receipt_file_id is not None
+            and str(invoice.get("receipt_file_id") or "") != str(expected_receipt_file_id)):
+        conn.rollback()
+        conn.close()
+        return False
     if (
         bool(invoice.get("approval_required", 1))
         and int(invoice.get("total_amount") or 0) > 0
