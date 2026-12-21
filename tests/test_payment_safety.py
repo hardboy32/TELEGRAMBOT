@@ -439,6 +439,12 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertEqual(database.get_invoice( invoice_id )["paid_amount"], 1000)
 
 
+    def test_nonzero_manual_invoice_cannot_be_settled_without_a_receipt(self):
+        invoice_id = database.create_invoice(100, "Receipt required", 1000)
+        self.assertFalse(database.mark_invoice_paid(invoice_id, created_by=9))
+        self.assertEqual(database.get_invoice(invoice_id)["status"], "pending")
+        self.assertEqual(database.get_invoice_payments(invoice_id), [])
+
     def test_zero_amount_invoice_can_be_completed_without_zero_payment_row(self):
         invoice_id = database.create_invoice(100, "Zero invoice", 0)
         self.assertTrue(database.mark_invoice_paid(invoice_id))
