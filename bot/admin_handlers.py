@@ -172,7 +172,6 @@ def admin_reply_menu():
                 KeyboardButton("💳 تنظیمات پرداخت"),
                 KeyboardButton("💰 قیمت هر گیگ")
             ],
-            [KeyboardButton("💰 تنظیمات مالی")],
             [KeyboardButton("🤝 مدیریت همکاران")],
             [KeyboardButton("📚 مدیریت آموزش")],
             [
@@ -998,10 +997,6 @@ def register(app, config):
             await message.reply_text(
                 "👋 سلام. دسترسی شما محدود به بررسی پرداخت‌ها و شارژ کیف پول است.",
                 reply_markup=payment_admin_reply_menu()
-            )
-            await message.reply_text(
-                "🧾 پنل بررسی پرداخت‌ها",
-                reply_markup=payment_admin_panel_keyboard()
             )
         raise StopPropagation
 
