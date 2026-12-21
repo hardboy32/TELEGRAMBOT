@@ -112,6 +112,35 @@ class HandlerPrecedenceTests(unittest.TestCase):
         self.assertEqual(sorted(all_labels - admin_navigation), [])
         self.assertEqual(sorted(all_labels - ali_navigation), [])
 
+    def test_blocked_customer_guard_runs_before_user_handlers(self):
+        self.assertEqual(
+            _message_handler_group("bot/user_handlers.py", "reject_blocked_customer_messages"),
+            -90,
+        )
+        source = ast.get_source_segment(
+            (ROOT / "bot/user_handlers.py").read_text(encoding="utf-8"),
+            _function("bot/user_handlers.py", "reject_blocked_customer_messages")
+        )
+        self.assertIn("is_user_blocked", source)
+
+    def test_admin_panel_exposes_auto_approval_and_admin_management(self):
+        panel = _function("bot/admin_handlers.py", "admin_panel_keyboard")
+        callbacks = {
+            node.args[1].value
+            for node in ast.walk(panel)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "InlineKeyboardButton"
+            and len(node.args) > 1
+            and isinstance(node.args[1], ast.Constant)
+            and isinstance(node.args[1].value, str)
+        }
+        self.assertIn("admin_auto_approval", callbacks)
+        self.assertIn("admin_admins", callbacks)
+        self.assertIsNotNone(_function("bot/admin_handlers.py", "admin_auto_approval_set"))
+        self.assertIsNotNone(_function("bot/admin_handlers.py", "admin_admins_page"))
+        self.assertIsNotNone(_function("bot/admin_handlers.py", "admin_user_block_toggle"))
+
     def test_card_and_wallet_confirmation_callbacks_share_per_user_lock(self):
         for handler in (
             "confirm_wallet_order",
