@@ -15,7 +15,7 @@ from pyrogram.types import (
 from bot.helpers import (
     admin, primary_admin, format_price, save_config, format_jalali_datetime,
     service_name_from_volume, service_name_after_volume_change,
-    service_admin_button_label
+    service_admin_button_label, payment_receipt_token
 )
 from bot.alihapp import (
     AliHappClient, AliHappError, extract_user_data, extract_subscription_url
@@ -843,7 +843,11 @@ def register(app, config):
         allowed = (
             data in {"admin_home", "admin_pending"}
             or bool(re.fullmatch(
-                r"admin_(?:order|approve|reject|invoice_review|invoice_approve|invoice_partial|invoice_reject)_\d+",
+                r"admin_(?:order|approve|reject|invoice_review)_\d+",
+                data
+            ))
+            or bool(re.fullmatch(
+                r"admin_invoice_(?:approve|partial|reject)_\d+_[a-f0-9]{10}",
                 data
             ))
         )
@@ -1046,7 +1050,8 @@ def register(app, config):
                     if amount <= 0:
                         raise ValueError("مبلغ باید بیشتر از صفر باشد.")
                     result = record_invoice_partial_payment(
-                        state["invoice_id"], amount, created_by=user_id
+                        state["invoice_id"], amount, created_by=user_id,
+                        expected_receipt_file_id=state.get("receipt_file_id")
                     )
                     if not result:
                         raise ValueError("فاکتور دیگر در انتظار پرداخت نیست.")
@@ -3331,9 +3336,9 @@ def register(app, config):
             f"📅 تاریخ: {format_jalali_datetime(invoice.get('created_at'))}",
             parse_mode=enums.ParseMode.HTML,
             reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("✅ تأیید پرداخت کامل", callback_data=f"admin_invoice_approve_{invoice_id}")],
-                [InlineKeyboardButton("💳 ثبت پرداخت جزئی", callback_data=f"admin_invoice_partial_{invoice_id}")],
-                [InlineKeyboardButton("❌ رد رسید و درخواست ارسال مجدد", callback_data=f"admin_invoice_reject_{invoice_id}")],
+                [InlineKeyboardButton("✅ تأیید پرداخت کامل", callback_data=f"admin_invoice_approve_{invoice_id}_{payment_receipt_token(invoice['receipt_file_id'])}")],
+                [InlineKeyboardButton("💳 ثبت پرداخت جزئی", callback_data=f"admin_invoice_partial_{invoice_id}_{payment_receipt_token(invoice['receipt_file_id'])}")],
+                [InlineKeyboardButton("❌ رد رسید و درخواست ارسال مجدد", callback_data=f"admin_invoice_reject_{invoice_id}_{payment_receipt_token(invoice['receipt_file_id'])}")],
                 [InlineKeyboardButton("⬅️ بازگشت", callback_data="admin_pending")]
             ])
         )
@@ -3347,19 +3352,26 @@ def register(app, config):
             print(f"Invoice review receipt send failed #{invoice_id}: {exc}")
         await query.answer()
 
-    @app.on_callback_query(filters.regex(r"^admin_invoice_reject_\d+$"))
+    @app.on_callback_query(filters.regex(r"^admin_invoice_reject_\d+_[a-f0-9]{10}$"))
     async def admin_invoice_reject(client, query):
         if not admin(query.from_user.id, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
-        invoice_id = int(query.data.rsplit("_", 1)[1])
+        match = re.fullmatch(r"admin_invoice_reject_(\d+)_([a-f0-9]{10})", query.data or "")
+        if not match:
+            await query.answer("دکمه بررسی معتبر نیست؛ فهرست پرداخت‌ها را دوباره باز کنید.", show_alert=True)
+            return
+        invoice_id = int(match.group(1))
+        expected_token = match.group(2)
         invoice = get_invoice(invoice_id)
+        receipt_file_id = str((invoice or {}).get("receipt_file_id") or "")
         if (not invoice or invoice.get("status") != "pending"
                 or not invoice.get("approval_required", 1)
-                or not str(invoice.get("receipt_file_id") or "").strip()):
-            await query.answer("این رسید قبلاً بررسی شده یا فاکتور معتبر نیست.", show_alert=True)
+                or not receipt_file_id
+                or payment_receipt_token(receipt_file_id) != expected_token):
+            await query.answer("این دکمه مربوط به رسید قبلی است یا فاکتور معتبر نیست.", show_alert=True)
             return
-        if not reject_invoice_receipt(invoice_id):
+        if not reject_invoice_receipt(invoice_id, expected_file_id=receipt_file_id):
             await query.answer("رسید در همین فاصله تغییر کرده است؛ دوباره بررسی کنید.", show_alert=True)
             return
         try:
@@ -3376,36 +3388,56 @@ def register(app, config):
         await query.message.reply_text(f"❌ رسید فاکتور #{invoice_id} رد شد؛ فاکتور باز ماند تا رسید جدید ارسال شود.")
         await query.answer("رسید رد شد؛ پرداخت قبلی یا فاکتور حذف نشد.")
 
-    @app.on_callback_query(filters.regex(r"^admin_invoice_partial_\d+$"))
+    @app.on_callback_query(filters.regex(r"^admin_invoice_partial_\d+_[a-f0-9]{10}$"))
     async def admin_invoice_partial(client, query):
         if not admin(query.from_user.id, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
-        invoice_id = int(query.data.split("_")[-1])
+        match = re.fullmatch(r"admin_invoice_partial_(\d+)_([a-f0-9]{10})", query.data or "")
+        if not match:
+            await query.answer("دکمه بررسی معتبر نیست؛ فهرست پرداخت‌ها را دوباره باز کنید.", show_alert=True)
+            return
+        invoice_id = int(match.group(1))
+        expected_token = match.group(2)
         invoice = get_invoice(invoice_id)
+        receipt_file_id = str((invoice or {}).get("receipt_file_id") or "")
         if (not invoice or invoice.get("status") != "pending"
                 or not invoice.get("approval_required", 1)
-                or not str(invoice.get("receipt_file_id") or "").strip()):
-            await query.answer("فاکتور یا رسید برای ثبت پرداخت جزئی معتبر نیست.", show_alert=True)
+                or not receipt_file_id
+                or payment_receipt_token(receipt_file_id) != expected_token):
+            await query.answer("این دکمه مربوط به رسید قبلی است یا فاکتور معتبر نیست.", show_alert=True)
             return
         admin_states[query.from_user.id] = {
-            "step": "invoice_partial_amount", "invoice_id": invoice_id
+            "step": "invoice_partial_amount",
+            "invoice_id": invoice_id,
+            "receipt_file_id": receipt_file_id
         }
         await query.message.reply_text("مبلغی را که در این رسید پرداخت شده، به تومان وارد کنید:")
         await query.answer()
 
-    @app.on_callback_query(filters.regex(r"^admin_invoice_approve_\d+$"))
+    @app.on_callback_query(filters.regex(r"^admin_invoice_approve_\d+_[a-f0-9]{10}$"))
     async def admin_invoice_approve(client, query):
         if not admin(query.from_user.id, config):
             return
-        invoice_id = int(query.data.split("_")[-1])
-        invoice = get_invoice(invoice_id)
-        if (not invoice or invoice.get("status") != "pending"
-                or not invoice.get("receipt_file_id")
-                or not invoice.get("approval_required", 1)):
-            await query.answer("فاکتور یا رسید معتبر نیست یا این فاکتور تأیید دستی نمی‌خواهد.", show_alert=True)
+        match = re.fullmatch(r"admin_invoice_approve_(\d+)_([a-f0-9]{10})", query.data or "")
+        if not match:
+            await query.answer("دکمه بررسی معتبر نیست؛ فهرست پرداخت‌ها را دوباره باز کنید.", show_alert=True)
             return
-        if not mark_invoice_paid(invoice_id, created_by=query.from_user.id):
+        invoice_id = int(match.group(1))
+        expected_token = match.group(2)
+        invoice = get_invoice(invoice_id)
+        receipt_file_id = str((invoice or {}).get("receipt_file_id") or "")
+        if (not invoice or invoice.get("status") != "pending"
+                or not receipt_file_id
+                or payment_receipt_token(receipt_file_id) != expected_token
+                or not invoice.get("approval_required", 1)):
+            await query.answer("این دکمه مربوط به رسید قبلی است یا فاکتور معتبر نیست.", show_alert=True)
+            return
+        if not mark_invoice_paid(
+            invoice_id,
+            created_by=query.from_user.id,
+            expected_receipt_file_id=receipt_file_id
+        ):
             await query.answer("این فاکتور قبلاً بررسی شده.", show_alert=True)
             return
         if invoice.get("invoice_type") == "wallet_topup":
