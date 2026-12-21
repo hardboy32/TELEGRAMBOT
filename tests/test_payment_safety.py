@@ -138,6 +138,18 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertTrue(database.set_user_blocked(100, False))
         self.assertFalse(database.is_user_blocked(100))
 
+    def test_receipts_waiting_for_review_cannot_be_overwritten(self):
+        order_id = self._order()
+        self.assertTrue(database.set_receipt(order_id, "first-order-receipt", "first-order-unique"))
+        self.assertFalse(database.set_receipt(order_id, "second-order-receipt", "second-order-unique"))
+        self.assertEqual(database.get_order(order_id)["receipt_file_id"], "first-order-receipt")
+
+        database.add_or_update_user(101, "second", "Second")
+        invoice_id = database.create_wallet_topup_invoice(101, 5000)
+        self.assertTrue(database.set_invoice_receipt(invoice_id, "first-invoice-receipt", "first-invoice-unique"))
+        self.assertFalse(database.set_invoice_receipt(invoice_id, "second-invoice-receipt", "second-invoice-unique"))
+        self.assertEqual(database.get_invoice(invoice_id)["receipt_file_id"], "first-invoice-receipt")
+
     def test_receipt_can_be_approved_only_once_for_multiple_admins(self):
         order_id = self._order()
         self.assertTrue(database.set_receipt(order_id, "receipt-once", "unique-once"))
