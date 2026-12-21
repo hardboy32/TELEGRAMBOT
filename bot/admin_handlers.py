@@ -80,6 +80,7 @@ from bot.database import (
     get_invoice,
     get_user_invoices,
     mark_invoice_paid,
+    reject_invoice_receipt,
     record_invoice_partial_payment,
     set_setting,
     get_setting,
@@ -839,7 +840,7 @@ def register(app, config):
         allowed = (
             data in {"admin_home", "admin_pending"}
             or bool(re.fullmatch(
-                r"admin_(?:order|approve|reject|invoice_review|invoice_approve|invoice_partial)_\d+",
+                r"admin_(?:order|approve|reject|invoice_review|invoice_approve|invoice_partial|invoice_reject)_\d+",
                 data
             ))
         )
@@ -3320,6 +3321,7 @@ def register(app, config):
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("✅ تأیید پرداخت کامل", callback_data=f"admin_invoice_approve_{invoice_id}")],
                 [InlineKeyboardButton("💳 ثبت پرداخت جزئی", callback_data=f"admin_invoice_partial_{invoice_id}")],
+                [InlineKeyboardButton("❌ رد رسید و درخواست ارسال مجدد", callback_data=f"admin_invoice_reject_{invoice_id}")],
                 [InlineKeyboardButton("⬅️ بازگشت", callback_data="admin_pending")]
             ])
         )
@@ -3332,6 +3334,35 @@ def register(app, config):
         except Exception as exc:
             print(f"Invoice review receipt send failed #{invoice_id}: {exc}")
         await query.answer()
+
+    @app.on_callback_query(filters.regex(r"^admin_invoice_reject_\d+$"))
+    async def admin_invoice_reject(client, query):
+        if not admin(query.from_user.id, config):
+            await query.answer("دسترسی ندارید.", show_alert=True)
+            return
+        invoice_id = int(query.data.rsplit("_", 1)[1])
+        invoice = get_invoice(invoice_id)
+        if (not invoice or invoice.get("status") != "pending"
+                or not invoice.get("approval_required", 1)
+                or not str(invoice.get("receipt_file_id") or "").strip()):
+            await query.answer("این رسید قبلاً بررسی شده یا فاکتور معتبر نیست.", show_alert=True)
+            return
+        if not reject_invoice_receipt(invoice_id):
+            await query.answer("رسید در همین فاصله تغییر کرده است؛ دوباره بررسی کنید.", show_alert=True)
+            return
+        try:
+            await client.send_message(
+                invoice["user_id"],
+                f"❌ رسید فاکتور #{invoice_id} تأیید نشد.\n"
+                "لطفاً رسید صحیح و جدید را برای همین فاکتور ارسال کنید.",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton("📸 ارسال رسید جدید", callback_data=f"invoice_pay_{invoice_id}")
+                ]])
+            )
+        except Exception as exc:
+            print(f"Invoice receipt rejection notification failed #{invoice_id}: {exc}")
+        await query.message.reply_text(f"❌ رسید فاکتور #{invoice_id} رد شد؛ فاکتور باز ماند تا رسید جدید ارسال شود.")
+        await query.answer("رسید رد شد؛ پرداخت قبلی یا فاکتور حذف نشد.")
 
     @app.on_callback_query(filters.regex(r"^admin_invoice_partial_\d+$"))
     async def admin_invoice_partial(client, query):
