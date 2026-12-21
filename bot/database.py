@@ -2665,6 +2665,34 @@ def set_invoice_receipt(invoice_id, file_id, file_unique_id=None):
     return bool(changed)
 
 
+def reject_invoice_receipt(invoice_id):
+    """Reject only the current receipt, keeping the invoice and accepted partial payments."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("BEGIN IMMEDIATE")
+    row = cur.execute(
+        "SELECT status, receipt_file_id FROM invoices WHERE id = ?",
+        (invoice_id,)
+    ).fetchone()
+    if (not row or row["status"] != "pending"
+            or not str(row["receipt_file_id"] or "").strip()):
+        conn.rollback()
+        conn.close()
+        return False
+    cur.execute("""
+        UPDATE invoices
+        SET receipt_file_id = NULL
+        WHERE id = ? AND status = 'pending' AND receipt_file_id = ?
+    """, (invoice_id, row["receipt_file_id"]))
+    changed = cur.rowcount == 1
+    if changed:
+        conn.commit()
+    else:
+        conn.rollback()
+    conn.close()
+    return changed
+
+
 def mark_invoice_paid(invoice_id, created_by=None, paid_amount=None):
     """Settle an invoice once, and apply the captured prior balance exactly once."""
     conn = get_connection()
