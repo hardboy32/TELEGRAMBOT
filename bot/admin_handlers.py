@@ -1119,7 +1119,7 @@ def register(app, config):
                 "🎁 پاداش‌های دعوت", "📢 پیام همگانی", "⚙️ تنظیمات دکمه‌ها",
                 "💳 تنظیمات پرداخت", "💰 قیمت هر گیگ", "💰 تنظیمات مالی",
                 "🤝 مدیریت همکاران", "📚 مدیریت آموزش", "💾 پشتیبان‌گیری",
-                "♻️ بازگردانی بکاپ", "⏱️ تأیید خودکار رسید"
+                "♻️ بازگردانی بکاپ", "⏱️ تأیید خودکار رسید", "⏸ کنترل فروش"
             }
             if text in restricted_menu_labels:
                 await message.reply_text("⛔ این بخش فقط برای مدیر اصلی فعال است.")
@@ -5084,7 +5084,7 @@ def register(app, config):
 
         user_id = message.from_user.id
 
-        if not admin(user_id, config):
+        if not primary_admin(user_id, config):
             return
 
         state = admin_states.get(user_id)
@@ -5221,7 +5221,7 @@ def register(app, config):
 
         user_id = message.from_user.id
 
-        if not admin(user_id, config):
+        if not primary_admin(user_id, config):
             return
 
         state = admin_states.get(user_id)
