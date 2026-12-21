@@ -126,14 +126,15 @@ class HandlerPrecedenceTests(unittest.TestCase):
     def test_admin_panel_exposes_auto_approval_and_admin_management(self):
         panel = _function("bot/admin_handlers.py", "admin_panel_keyboard")
         callbacks = {
-            node.args[1].value
+            keyword.value.value
             for node in ast.walk(panel)
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
             and node.func.id == "InlineKeyboardButton"
-            and len(node.args) > 1
-            and isinstance(node.args[1], ast.Constant)
-            and isinstance(node.args[1].value, str)
+            for keyword in node.keywords
+            if keyword.arg == "callback_data"
+            and isinstance(keyword.value, ast.Constant)
+            and isinstance(keyword.value.value, str)
         }
         self.assertIn("admin_auto_approval", callbacks)
         self.assertIn("admin_admins", callbacks)
