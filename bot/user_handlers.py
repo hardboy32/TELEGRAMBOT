@@ -7,6 +7,7 @@ from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from bot.database import (
     add_or_update_user,
     get_user,
+    is_user_blocked,
     get_services,
     get_service,
     create_order,
@@ -175,6 +176,18 @@ user_states = PersistentStateMap("user", ttl_seconds=7 * 24 * 60 * 60)
 receipt_targets = PersistentStateMap("user_receipt_targets", ttl_seconds=7 * 24 * 60 * 60)
 # Keep invoice receipt selection separate from the menu/order workflow.
 invoice_receipt_targets = PersistentStateMap("user_invoice_receipt_targets", ttl_seconds=7 * 24 * 60 * 60)
+
+
+def _admin_recipient_ids(config):
+    result = []
+    for value in config.get("admin_ids", []):
+        try:
+            admin_id = int(value)
+        except (TypeError, ValueError):
+            continue
+        if admin_id > 0 and admin_id not in result:
+            result.append(admin_id)
+    return result
 
 
 def _wallet_bonus_percent():
@@ -479,6 +492,20 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
             username=username, subscription_url=subscription_url, config_text=None
         )
         await record_successful_purchase(client, user_id, order_id)
+        wallet_notice = (
+            "🎉 ساخت سرویس با پرداخت کیف پول با موفقیت انجام شد.\n\n"
+            f"🧾 سفارش: #{order_id}\n"
+            f"👤 شناسه کاربر: {user_id}\n"
+            f"📦 سرویس: {order.get('service_name') or '—'}\n"
+            f"💾 حجم: {volume_gb}GB\n"
+            f"👤 نام کاربری سرویس: {username}\n"
+            f"💰 مبلغ پرداختی: {format_price(order.get('final_price') or 0)} تومان"
+        )
+        for admin_id in _admin_recipient_ids(config):
+            try:
+                await client.send_message(admin_id, wallet_notice)
+            except Exception as notify_error:
+                print(f"Wallet success admin notification failed #{order_id} for {admin_id}: {notify_error}")
         try:
             await client.send_message(
                 user_id,
@@ -533,7 +560,7 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
                 )
         except Exception as notify_error:
             print(f"Wallet order customer notification failed #{order_id}: {notify_error}")
-        for admin_id in config.get("admin_ids", []):
+        for admin_id in _admin_recipient_ids(config):
             try:
                 await client.send_message(
                     int(admin_id),
@@ -553,6 +580,23 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
 
 
 def register(app, config):
+
+    # Blocked customers are stopped before any user command or callback runs.
+    @app.on_message(filters.private, group=-90)
+    async def reject_blocked_customer_messages(client, message):
+        user = getattr(message, "from_user", None)
+        if not user or admin(user.id, config) or not is_user_blocked(user.id):
+            return
+        await message.reply_text("⛔ دسترسی شما به این ربات مسدود شده است.")
+        raise StopPropagation
+
+    @app.on_callback_query(filters.private, group=-90)
+    async def reject_blocked_customer_callbacks(client, query):
+        user = getattr(query, "from_user", None)
+        if not user or admin(user.id, config) or not is_user_blocked(user.id):
+            return
+        await query.answer("⛔ دسترسی شما به این ربات مسدود شده است.", show_alert=True)
+        raise StopPropagation
 
     async def is_joined(client, user_id):
         if not config.get("join_required_enabled", True):
@@ -1994,7 +2038,7 @@ def register(app, config):
                 0,
                 int(invoice["total_amount"]) - int(invoice.get("paid_amount") or 0)
             )
-            for admin_id in config.get("admin_ids", []):
+            for admin_id in _admin_recipient_ids(config):
                 try:
                     await client.send_photo(
                         admin_id, message.photo.file_id,
@@ -2082,10 +2126,7 @@ def register(app, config):
                 and current_state.get("order_id") == order_id):
             user_states.pop(user_id, None)
 
-        for admin_id in config.get(
-            "admin_ids",
-            []
-        ):
+        for admin_id in _admin_recipient_ids(config):
 
             try:
 
