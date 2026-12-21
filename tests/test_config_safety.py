@@ -9,6 +9,14 @@ from app import _apply_config_defaults
 
 
 class ConfigSecretTests(unittest.TestCase):
+    def test_added_admins_are_payment_only_and_first_admin_is_primary(self):
+        config = {"admin_ids": ["100", 200, "200", "invalid", -1]}
+        self.assertTrue(helpers.admin(100, config))
+        self.assertTrue(helpers.admin(200, config))
+        self.assertTrue(helpers.primary_admin(100, config))
+        self.assertFalse(helpers.primary_admin(200, config))
+        self.assertFalse(helpers.primary_admin(300, config))
+
     def test_missing_legacy_config_keys_receive_defaults_without_overwriting_saved_values(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             defaults_path = os.path.join(temp_dir, "config.defaults.json")
