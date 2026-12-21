@@ -8,7 +8,7 @@ from bot import database
 from bot.alihapp import (
     AliHappClient, extract_user_data, extract_subscription_url
 )
-from bot.helpers import append_username_suffix, format_jalali_datetime, calc
+from bot.helpers import append_username_suffix, format_jalali_datetime, calc, payment_receipt_token
 from bot.messages import custom_volume_quote_lines, order_text, payment
 
 
@@ -40,6 +40,12 @@ class UserMessageTests(unittest.TestCase):
         self.assertIn("روش پرداخت موردنظر را انتخاب کنید", renew_text)
         self.assertNotIn("تأیید خرید", purchase_text)
         self.assertNotIn("تأیید تمدید", renew_text)
+
+    def test_invoice_receipt_action_tokens_change_with_receipt(self):
+        self.assertNotEqual(
+            payment_receipt_token("stored-receipt-one"),
+            payment_receipt_token("stored-receipt-two")
+        )
 
     def test_payment_details_are_html_escaped(self):
         content = payment("1234<&", "A&B <VIP>")
@@ -118,6 +124,28 @@ class PaymentSafetyTests(unittest.TestCase):
             [1000, 4000]
         )
         self.assertEqual(database.get_wallet_balance(100), 5500)
+
+    def test_stale_invoice_receipt_actions_cannot_affect_a_new_receipt(self):
+        invoice_id = database.create_wallet_topup_invoice(100, 5000)
+        self.assertTrue(database.set_invoice_receipt(invoice_id, "old-receipt"))
+        self.assertTrue(database.reject_invoice_receipt(
+            invoice_id, expected_file_id="old-receipt"
+        ))
+        self.assertTrue(database.set_invoice_receipt(invoice_id, "new-receipt"))
+        self.assertFalse(database.reject_invoice_receipt(
+            invoice_id, expected_file_id="old-receipt"
+        ))
+        self.assertFalse(database.mark_invoice_paid(
+            invoice_id, created_by=9, expected_receipt_file_id="old-receipt"
+        ))
+        self.assertIsNone(database.record_invoice_partial_payment(
+            invoice_id, 1000, created_by=9,
+            expected_receipt_file_id="old-receipt"
+        ))
+        self.assertEqual(database.get_invoice(invoice_id)["receipt_file_id"], "new-receipt")
+        self.assertTrue(database.mark_invoice_paid(
+            invoice_id, created_by=9, expected_receipt_file_id="new-receipt"
+        ))
 
     def test_pending_invoice_queue_only_returns_receipts_ready_for_review(self):
         database.add_or_update_user(101, "second", "Second")
