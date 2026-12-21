@@ -47,6 +47,14 @@ def referral_link(username, uid):
     return f"https://t.me/{username}?start=ref_{uid}"
 
 
+def service_name_from_volume(volume_gb):
+    """Create the standard package label from its traffic allowance."""
+    volume = int(volume_gb)
+    if volume < 1:
+        raise ValueError("حجم سرویس باید بیشتر از صفر باشد.")
+    return f"{volume}GB"
+
+
 def format_price(value):
     try:
         return f"{int(value):,}"
