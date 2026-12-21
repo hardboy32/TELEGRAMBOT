@@ -2050,7 +2050,8 @@ def register(app, config):
                         ),
                         reply_markup=InlineKeyboardMarkup([
                             [InlineKeyboardButton("✅ تأیید پرداخت کامل", callback_data=f"admin_invoice_approve_{invoice_id}")],
-                            [InlineKeyboardButton("💳 ثبت پرداخت جزئی", callback_data=f"admin_invoice_partial_{invoice_id}")]
+                            [InlineKeyboardButton("💳 ثبت پرداخت جزئی", callback_data=f"admin_invoice_partial_{invoice_id}")],
+                            [InlineKeyboardButton("❌ رد رسید و درخواست ارسال مجدد", callback_data=f"admin_invoice_reject_{invoice_id}")]
                         ])
                     )
                     notified = True
