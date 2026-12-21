@@ -854,8 +854,12 @@ def register(app, config):
         if allowed:
             return
         if data.startswith(("admin_", "ali_admin_", "svc_", "store_")):
+            try:
+                await query.message.edit_reply_markup(None)
+            except Exception:
+                pass
             await query.answer(
-                "این اکانت فقط دسترسی بررسی و تأیید پرداخت‌ها را دارد.",
+                "این بخش برای مدیر اصلی است یا دکمه قدیمی شده؛ فقط پرداخت‌ها را از فهرست پرداخت‌های در انتظار بررسی کنید.",
                 show_alert=True
             )
             raise StopPropagation
