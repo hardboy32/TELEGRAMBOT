@@ -1914,6 +1914,10 @@ def register(app, config):
             "منوی مدیریت فعال است.",
             reply_markup=admin_reply_menu()
         )
+        await query.message.reply_text(
+            "از بخش‌های پنل مدیریت انتخاب کنید:",
+            reply_markup=admin_panel_keyboard()
+        )
 
         await query.answer()
 
