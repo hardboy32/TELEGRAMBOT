@@ -969,6 +969,10 @@ def register(app, config):
                 "از دکمه‌های پایین صفحه استفاده کنید.",
                 reply_markup=admin_reply_menu()
             )
+            await message.reply_text(
+                "از بخش‌های پنل مدیریت انتخاب کنید:",
+                reply_markup=admin_panel_keyboard()
+            )
 
             raise StopPropagation
 
