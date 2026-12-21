@@ -645,9 +645,7 @@ def record_invoice_partial_payment(invoice_id, amount, created_by=None, expected
     cur.execute("BEGIN IMMEDIATE")
     row = cur.execute("SELECT * FROM invoices WHERE id = ?", (invoice_id,)).fetchone()
     if (not row or row["status"] != "pending"
-            or not str(row["receipt_file_id"] or "").strip()
-            or (expected_file_id is not None
-                and str(row["receipt_file_id"]) != str(expected_file_id))):
+            or not str(row["receipt_file_id"] or "").strip()):
         conn.rollback()
         conn.close()
         return None
@@ -2685,7 +2683,9 @@ def reject_invoice_receipt(invoice_id, expected_file_id=None):
         (invoice_id,)
     ).fetchone()
     if (not row or row["status"] != "pending"
-            or not str(row["receipt_file_id"] or "").strip()):
+            or not str(row["receipt_file_id"] or "").strip()
+            or (expected_file_id is not None
+                and str(row["receipt_file_id"]) != str(expected_file_id))):
         conn.rollback()
         conn.close()
         return False
