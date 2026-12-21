@@ -1,5 +1,7 @@
 import os
 import html
+import asyncio
+from types import SimpleNamespace
 from pyrogram import filters, StopPropagation, enums
 from pyrogram.errors import MessageNotModified
 from pyrogram.types import (
@@ -87,7 +89,9 @@ from bot.database import (
     add_partner,
     remove_partner,
     get_partners,
-    clear_subscription_alerts
+    clear_subscription_alerts,
+    get_due_receipt_orders,
+    set_user_blocked
 )
 
 
@@ -95,6 +99,19 @@ from bot.state_store import PersistentStateMap
 
 admin_states = PersistentStateMap("admin", ttl_seconds=24 * 60 * 60)
 _ali_admin_states = PersistentStateMap("ali_admin", ttl_seconds=30 * 60)
+_AUTO_APPROVAL_TASK = None
+
+
+async def stop_auto_approval_worker():
+    global _AUTO_APPROVAL_TASK
+    task = _AUTO_APPROVAL_TASK
+    _AUTO_APPROVAL_TASK = None
+    if task and not task.done():
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 def _is_definite_api_rejection(exc):
     # Refund only when the provider explicitly rejected the request.
@@ -219,6 +236,18 @@ def admin_panel_keyboard():
                 InlineKeyboardButton(
                     "💰 تنظیمات مالی",
                     callback_data="admin_finance_settings"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "⏱️ تأیید خودکار رسید",
+                    callback_data="admin_auto_approval"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "👮 مدیریت ادمین‌ها",
+                    callback_data="admin_admins"
                 )
             ],
             [
@@ -551,7 +580,7 @@ def financial_settings_text():
     )
 
 
-def user_detail_keyboard(user_id):
+def user_detail_keyboard(user_id, is_blocked=False):
     return InlineKeyboardMarkup(
         [
             [
@@ -586,6 +615,13 @@ def user_detail_keyboard(user_id):
                 InlineKeyboardButton(
                     "✉️ پیام به کاربر",
                     callback_data=f"admin_msg_{user_id}"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "✅ رفع مسدودی کاربر" if is_blocked else "🚫 مسدود کردن کاربر",
+                    callback_data=f"admin_user_unblock_{user_id}" if is_blocked
+                    else f"admin_user_block_{user_id}"
                 )
             ],
             [
@@ -645,6 +681,95 @@ def buttons_keyboard(config):
         ]
     )
 
+    return InlineKeyboardMarkup(rows)
+
+
+def _configured_admin_ids(config):
+    result = []
+    for value in config.get("admin_ids", []):
+        try:
+            admin_id = int(value)
+        except (TypeError, ValueError):
+            continue
+        if admin_id > 0 and admin_id not in result:
+            result.append(admin_id)
+    return result
+
+
+def _is_primary_admin(user_id, config):
+    ids = _configured_admin_ids(config)
+    return bool(ids and int(user_id) == ids[0])
+
+
+def _auto_approval_value():
+    value = str(get_setting("receipt_auto_approve_minutes", "manual") or "manual").strip()
+    return value if value in {"manual", "0", "30", "60", "120"} else "manual"
+
+
+def auto_approval_keyboard():
+    current = _auto_approval_value()
+    options = [
+        ("manual", "👤 دستی (پیش‌فرض)"),
+        ("0", "⚡ بلافاصله پس از رسید"),
+        ("30", "🕧 بعد از ۳۰ دقیقه"),
+        ("60", "🕐 بعد از ۱ ساعت"),
+        ("120", "🕑 بعد از ۲ ساعت"),
+    ]
+    rows = []
+    for value, label in options:
+        rows.append([InlineKeyboardButton(
+            ("✅ " if current == value else "") + label,
+            callback_data=f"admin_auto_approval_{value}"
+        )])
+    rows.append([InlineKeyboardButton("⬅️ بازگشت", callback_data="admin_home")])
+    return InlineKeyboardMarkup(rows)
+
+
+def auto_approval_text():
+    value = _auto_approval_value()
+    labels = {
+        "manual": "تأیید دستی توسط ادمین",
+        "0": "بلافاصله پس از دریافت رسید",
+        "30": "۳۰ دقیقه پس از دریافت رسید",
+        "60": "۱ ساعت پس از دریافت رسید",
+        "120": "۲ ساعت پس از دریافت رسید",
+    }
+    return (
+        "⏱️ تنظیم تأیید خودکار رسیدها\n\n"
+        f"وضعیت فعلی: {labels[value]}\n\n"
+        "در حالت خودکار، پس از پایان زمان انتخاب‌شده، سفارش به‌صورت خودکار تأیید و ساخت سرویس شروع می‌شود.\n\n"
+        "⚠️ این قابلیت واریز واقعی را از بانک بررسی نمی‌کند؛ فقط دریافت عکس رسید را مبنا قرار می‌دهد. "
+        "بنابراین رسید جعلی هم ممکن است باعث فعال‌شدن سرویس شود. حالت دستی امن‌ترین گزینه است."
+    )
+
+
+def admin_management_text(config):
+    ids = _configured_admin_ids(config)
+    lines = ["👮 مدیریت ادمین‌های ربات", ""]
+    for index, admin_id in enumerate(ids):
+        lines.append(
+            f"{'👑 مدیر اصلی' if index == 0 else '🛡️ ادمین'}: <code>{admin_id}</code>"
+        )
+    if not ids:
+        lines.append("هیچ ادمینی ثبت نشده است.")
+    lines.extend([
+        "",
+        "برای دریافت پیام‌های سفارش و پرداخت، ادمین جدید باید حداقل یک‌بار ربات را Start کرده باشد."
+    ])
+    return "\n".join(lines)
+
+
+def admin_management_keyboard(config):
+    ids = _configured_admin_ids(config)
+    rows = [[InlineKeyboardButton("➕ افزودن ادمین", callback_data="admin_add_admin")]]
+    for index, admin_id in enumerate(ids):
+        if index == 0:
+            continue
+        rows.append([InlineKeyboardButton(
+            f"🗑 حذف ادمین {admin_id}",
+            callback_data=f"admin_remove_admin_{admin_id}"
+        )])
+    rows.append([InlineKeyboardButton("⬅️ بازگشت", callback_data="admin_home")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -1138,6 +1263,39 @@ def register(app, config):
             raise StopPropagation
 
         state = admin_states.get(user_id)
+
+        if state and state.get("step") == "add_admin_id":
+            if not _is_primary_admin(user_id, config):
+                admin_states.pop(user_id, None)
+                await message.reply_text("❌ فقط مدیر اصلی می‌تواند ادمین اضافه کند.")
+                raise StopPropagation
+            try:
+                target_id = int(text.strip())
+                if target_id <= 0:
+                    raise ValueError
+                ids = _configured_admin_ids(config)
+                if target_id in ids:
+                    await message.reply_text("این شناسه از قبل ادمین است.")
+                    raise StopPropagation
+                ids.append(target_id)
+                config["admin_ids"] = ids
+                save_config(config)
+                admin_states.pop(user_id, None)
+                await message.reply_text(
+                    f"✅ ادمین {target_id} اضافه شد.\n"
+                    "برای دریافت پیام‌های ربات، از او بخواهید یک‌بار ربات را Start کند.",
+                    reply_markup=admin_reply_menu()
+                )
+                try:
+                    await client.send_message(
+                        target_id,
+                        "👮 شما به‌عنوان ادمین ربات Hermes VPN اضافه شدید. برای ورود به پنل، /admin را بزنید."
+                    )
+                except Exception as notify_error:
+                    print(f"New admin start notification failed for {target_id}: {notify_error}")
+            except ValueError:
+                await message.reply_text("شناسه تلگرام باید یک عدد معتبر باشد. دوباره شناسه را ارسال کنید.")
+            raise StopPropagation
 
         if state and state.get("step") == "partner_manage":
             try:
@@ -1758,6 +1916,92 @@ def register(app, config):
         )
 
         await query.answer()
+
+    @app.on_callback_query(filters.regex("^admin_auto_approval$"))
+    async def admin_auto_approval_page(client, query):
+        if not admin(query.from_user.id, config):
+            await query.answer("دسترسی ندارید.", show_alert=True)
+            return
+        admin_states.pop(query.from_user.id, None)
+        await query.message.edit_text(
+            auto_approval_text(),
+            reply_markup=auto_approval_keyboard()
+        )
+        await query.answer()
+
+    @app.on_callback_query(filters.regex(r"^admin_auto_approval_(manual|0|30|60|120)$"))
+    async def admin_auto_approval_set(client, query):
+        if not admin(query.from_user.id, config):
+            await query.answer("دسترسی ندارید.", show_alert=True)
+            return
+        value = query.data.rsplit("_", 1)[1]
+        set_setting("receipt_auto_approve_minutes", value)
+        await query.message.edit_text(
+            "✅ تنظیم تأیید رسید ذخیره شد.\n\n" + auto_approval_text(),
+            reply_markup=auto_approval_keyboard()
+        )
+        await query.answer("تنظیم ذخیره شد.")
+
+    @app.on_callback_query(filters.regex("^admin_admins$"))
+    async def admin_admins_page(client, query):
+        if not _is_primary_admin(query.from_user.id, config):
+            await query.answer("فقط مدیر اصلی می‌تواند ادمین‌ها را مدیریت کند.", show_alert=True)
+            return
+        admin_states.pop(query.from_user.id, None)
+        await query.message.edit_text(
+            admin_management_text(config),
+            reply_markup=admin_management_keyboard(config),
+            parse_mode=enums.ParseMode.HTML
+        )
+        await query.answer()
+
+    @app.on_callback_query(filters.regex("^admin_add_admin$"))
+    async def admin_add_admin_start(client, query):
+        if not _is_primary_admin(query.from_user.id, config):
+            await query.answer("فقط مدیر اصلی می‌تواند ادمین اضافه کند.", show_alert=True)
+            return
+        admin_states[query.from_user.id] = {"step": "add_admin_id"}
+        await query.message.reply_text("شناسه عددی تلگرام ادمین جدید را ارسال کنید:")
+        await query.answer()
+
+    @app.on_callback_query(filters.regex(r"^admin_remove_admin_\d+$"))
+    async def admin_remove_admin_prompt(client, query):
+        if not _is_primary_admin(query.from_user.id, config):
+            await query.answer("فقط مدیر اصلی می‌تواند ادمین‌ها را مدیریت کند.", show_alert=True)
+            return
+        target_id = int(query.data.rsplit("_", 1)[1])
+        ids = _configured_admin_ids(config)
+        if target_id not in ids or (ids and target_id == ids[0]):
+            await query.answer("مدیر اصلی یا ادمین موردنظر قابل حذف نیست.", show_alert=True)
+            return
+        await query.message.edit_text(
+            f"ادمین <code>{target_id}</code> از مدیریت ربات حذف شود؟",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("✅ بله، حذف شود", callback_data=f"admin_remove_admin_yes_{target_id}")],
+                [InlineKeyboardButton("⬅️ انصراف", callback_data="admin_admins")]
+            ]),
+            parse_mode=enums.ParseMode.HTML
+        )
+        await query.answer()
+
+    @app.on_callback_query(filters.regex(r"^admin_remove_admin_yes_\d+$"))
+    async def admin_remove_admin_confirm(client, query):
+        if not _is_primary_admin(query.from_user.id, config):
+            await query.answer("فقط مدیر اصلی می‌تواند ادمین‌ها را مدیریت کند.", show_alert=True)
+            return
+        target_id = int(query.data.rsplit("_", 1)[1])
+        ids = _configured_admin_ids(config)
+        if target_id not in ids or (ids and target_id == ids[0]):
+            await query.answer("مدیر اصلی یا ادمین موردنظر قابل حذف نیست.", show_alert=True)
+            return
+        config["admin_ids"] = [item for item in ids if item != target_id]
+        save_config(config)
+        await query.message.edit_text(
+            f"✅ ادمین <code>{target_id}</code> حذف شد.\n\n" + admin_management_text(config),
+            reply_markup=admin_management_keyboard(config),
+            parse_mode=enums.ParseMode.HTML
+        )
+        await query.answer("ادمین حذف شد.")
 
     # =========================================================
     # سفارش‌های در انتظار
@@ -2969,6 +3213,7 @@ def register(app, config):
 
         text = (
             "👤 جزئیات کاربر\n\n"
+            f"🚦 وضعیت دسترسی: {'🚫 مسدود' if user.get('is_blocked') else '🟢 فعال'}\n"
             f"🆔 شناسه: <code>{target_id}</code>\n"
             f"📛 نام: {html.escape(str(name))}\n"
             f"🔗 یوزرنیم تلگرام: {html.escape(str(uname))}\n"
@@ -2981,11 +3226,32 @@ def register(app, config):
 
         await query.message.edit_text(
             text,
-            reply_markup=user_detail_keyboard(target_id),
+            reply_markup=user_detail_keyboard(target_id, bool(user.get("is_blocked"))),
             parse_mode=enums.ParseMode.HTML
         )
         await query.answer()
 
+
+    @app.on_callback_query(filters.regex(r"^admin_user_(block|unblock)_\d+$"))
+    async def admin_user_block_toggle(client, query):
+        if not admin(query.from_user.id, config):
+            await query.answer("دسترسی ندارید.", show_alert=True)
+            return
+        action, target_text = query.data.rsplit("_", 2)[1:]
+        target_id = int(target_text)
+        if admin(target_id, config):
+            await query.answer("امکان مسدودکردن حساب ادمین وجود ندارد.", show_alert=True)
+            return
+        target = get_user(target_id)
+        if not target:
+            await query.answer("کاربر پیدا نشد.", show_alert=True)
+            return
+        blocked = action == "block"
+        if not set_user_blocked(target_id, blocked):
+            await query.answer("تغییر وضعیت کاربر انجام نشد.", show_alert=True)
+            return
+        query.data = f"admin_user_{target_id}"
+        await admin_user_detail(client, query)
 
     @app.on_callback_query(filters.regex(r"^admin_ufin_\d+_\d+$"))
     async def admin_user_financial_report(client, query):
@@ -4820,4 +5086,61 @@ def register(app, config):
 
         raise StopPropagation
 
+
+
+
+    async def _auto_approval_worker():
+        while True:
+            try:
+                mode = _auto_approval_value()
+                if mode != "manual" and AliHappClient().configured:
+                    delay = int(mode)
+                    due_orders = get_due_receipt_orders(delay, limit=30)
+                    for order in due_orders:
+                        order_id = int(order["id"])
+                        if not approve_order(order_id, created_by=0):
+                            continue
+                        recipients = _configured_admin_ids(config)
+                        for admin_id in recipients:
+                            try:
+                                await client.send_message(
+                                    admin_id,
+                                    "⏱️ سفارش با تنظیم تأیید خودکار تأیید شد.\n"
+                                    f"🧾 سفارش: #{order_id}\n"
+                                    f"👤 کاربر: {order.get('user_id')}\n"
+                                    f"💰 مبلغ: {format_price(order.get('final_price') or 0)} تومان\n"
+                                    "در حال ساخت سرویس در AliHapp..."
+                                )
+                            except Exception as notify_error:
+                                print(f"Auto approval admin notification failed #{order_id}: {notify_error}")
+
+                        async def _reply_to_admins(message_text, **kwargs):
+                            for admin_id in recipients:
+                                try:
+                                    await client.send_message(admin_id, message_text, **kwargs)
+                                except Exception as notify_error:
+                                    print(f"Auto approval result notification failed #{order_id} for {admin_id}: {notify_error}")
+
+                        async def _answer_auto(*args, **kwargs):
+                            return None
+
+                        auto_query = SimpleNamespace(
+                            from_user=SimpleNamespace(id=0),
+                            message=SimpleNamespace(reply_text=_reply_to_admins),
+                            answer=_answer_auto,
+                        )
+                        try:
+                            await _provision_approved_order(client, auto_query, order_id)
+                        except Exception as provision_error:
+                            print(f"Auto-approved order provisioning failed #{order_id}: {provision_error}")
+            except asyncio.CancelledError:
+                raise
+            except Exception as worker_error:
+                print(f"Auto approval worker error: {worker_error}")
+            await asyncio.sleep(5)
+
+
+    global _AUTO_APPROVAL_TASK
+    if _AUTO_APPROVAL_TASK is None or _AUTO_APPROVAL_TASK.done():
+        _AUTO_APPROVAL_TASK = asyncio.create_task(_auto_approval_worker())
 
