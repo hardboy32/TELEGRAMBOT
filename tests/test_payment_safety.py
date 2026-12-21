@@ -95,6 +95,24 @@ class PaymentSafetyTests(unittest.TestCase):
             discount_percent=0, final_price=1000
         )
 
+    def test_user_can_be_blocked_and_unblocked(self):
+        self.assertFalse(database.is_user_blocked(100))
+        self.assertTrue(database.set_user_blocked(100, True))
+        self.assertTrue(database.is_user_blocked(100))
+        self.assertEqual(database.get_user(100)["is_blocked"], 1)
+        self.assertTrue(database.set_user_blocked(100, False))
+        self.assertFalse(database.is_user_blocked(100))
+
+    def test_receipt_submission_time_controls_auto_approval_due_list(self):
+        order_id = self._order()
+        self.assertTrue(database.set_receipt(order_id, "receipt-file", "receipt-unique"))
+        order = database.get_order(order_id)
+        self.assertTrue(order.get("receipt_submitted_at"))
+        due_immediately = database.get_due_receipt_orders(0)
+        self.assertIn(order_id, [item["id"] for item in due_immediately])
+        due_after_30_minutes = database.get_due_receipt_orders(30)
+        self.assertNotIn(order_id, [item["id"] for item in due_after_30_minutes])
+
     def test_database_commit_schedules_remote_backup(self):
         from unittest.mock import patch
 
