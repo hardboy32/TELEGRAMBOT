@@ -1,4 +1,5 @@
 from decimal import Decimal, ROUND_DOWN
+import hashlib
 import json
 
 
@@ -69,6 +70,11 @@ def primary_admin(uid, config):
         if admin_id > 0 and admin_id not in ids:
             ids.append(admin_id)
     return bool(ids and target == ids[0])
+
+
+def payment_receipt_token(file_id):
+    """Short opaque version token for invalidating stale invoice receipt buttons."""
+    return hashlib.sha256(str(file_id or "").encode("utf-8")).hexdigest()[:10]
 
 
 def referral_link(username, uid):
