@@ -155,6 +155,15 @@ class HandlerPrecedenceTests(unittest.TestCase):
         self.assertIn('step in ("service_name", "service_volume")', source)
         self.assertIn("service_name_from_volume(volume)", source)
 
+    def test_admin_panel_entry_points_show_inline_management_options(self):
+        admin_text = _function("bot/admin_handlers.py", "admin_text")
+        source = ast.get_source_segment(
+            (ROOT / "bot/admin_handlers.py").read_text(encoding="utf-8"),
+            admin_text
+        )
+        self.assertIn('if text == "⚙️ پنل مدیریت":', source)
+        self.assertIn("reply_markup=admin_panel_keyboard()", source)
+
     def test_admin_panel_exposes_auto_approval_and_admin_management(self):
         panel = _function("bot/admin_handlers.py", "admin_panel_keyboard")
         callbacks = {
