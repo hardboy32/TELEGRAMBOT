@@ -49,7 +49,8 @@ from bot.helpers import (
     normalize_username,
     valid_username,
     format_price,
-    format_jalali_datetime
+    format_jalali_datetime,
+    payment_receipt_token
 )
 
 from bot.keyboards import (
@@ -2050,9 +2051,9 @@ def register(app, config):
                             f"مانده قابل پرداخت: {format_price(invoice_remaining)} تومان"
                         ),
                         reply_markup=InlineKeyboardMarkup([
-                            [InlineKeyboardButton("✅ تأیید پرداخت کامل", callback_data=f"admin_invoice_approve_{invoice_id}")],
-                            [InlineKeyboardButton("💳 ثبت پرداخت جزئی", callback_data=f"admin_invoice_partial_{invoice_id}")],
-                            [InlineKeyboardButton("❌ رد رسید و درخواست ارسال مجدد", callback_data=f"admin_invoice_reject_{invoice_id}")]
+                            [InlineKeyboardButton("✅ تأیید پرداخت کامل", callback_data=f"admin_invoice_approve_{invoice_id}_{payment_receipt_token(receipt_id)}")],
+                            [InlineKeyboardButton("💳 ثبت پرداخت جزئی", callback_data=f"admin_invoice_partial_{invoice_id}_{payment_receipt_token(receipt_id)}")],
+                            [InlineKeyboardButton("❌ رد رسید و درخواست ارسال مجدد", callback_data=f"admin_invoice_reject_{invoice_id}_{payment_receipt_token(receipt_id)}")]
                         ])
                     )
                     notified = True
