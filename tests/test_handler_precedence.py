@@ -3,6 +3,7 @@ from pathlib import Path
 import unittest
 
 from bot.user_handlers import _workflow_feature_key, _workflow_sales_gate_key
+from bot.helpers import service_name_from_volume
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -122,6 +123,29 @@ class HandlerPrecedenceTests(unittest.TestCase):
             _function("bot/user_handlers.py", "reject_blocked_customer_messages")
         )
         self.assertIn("is_user_blocked", source)
+
+    def test_service_package_name_is_derived_from_volume(self):
+        self.assertEqual(service_name_from_volume(20), "20GB")
+        self.assertEqual(service_name_from_volume("500"), "500GB")
+        with self.assertRaises(ValueError):
+            service_name_from_volume(0)
+
+    def test_admin_service_add_flow_asks_only_for_volume(self):
+        add_handler = _function("bot/admin_handlers.py", "admin_add_service")
+        source = ast.get_source_segment(
+            (ROOT / "bot/admin_handlers.py").read_text(encoding="utf-8"),
+            add_handler
+        )
+        self.assertIn('"step": "service_volume"', source)
+        self.assertNotIn("نام سرویس را وارد کنید", source)
+
+        text_handler = _function("bot/admin_handlers.py", "admin_text")
+        source = ast.get_source_segment(
+            (ROOT / "bot/admin_handlers.py").read_text(encoding="utf-8"),
+            text_handler
+        )
+        self.assertIn('step in ("service_name", "service_volume")', source)
+        self.assertIn("service_name_from_volume(volume)", source)
 
     def test_admin_panel_exposes_auto_approval_and_admin_management(self):
         panel = _function("bot/admin_handlers.py", "admin_panel_keyboard")
