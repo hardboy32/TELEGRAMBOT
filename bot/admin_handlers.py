@@ -285,8 +285,10 @@ def payment_admin_panel_keyboard():
     ])
 
 
-def pending_payment_review():
+def pending_payment_review(user_id=None, config=None):
     orders = get_pending_orders()
+    if user_id is not None and config is not None and not _is_primary_admin(user_id, config):
+        orders = [item for item in orders if str(item.get("receipt_file_id") or "").strip()]
     invoices = get_pending_payment_invoices()
     rows = []
     for order in orders:
@@ -1088,7 +1090,7 @@ def register(app, config):
                 raise StopPropagation
 
             if text in {"🧾 سفارش‌های در انتظار", "🧾 پرداخت‌های در انتظار"}:
-                review_text, review_markup = pending_payment_review()
+                review_text, review_markup = pending_payment_review(user_id, config)
                 await message.reply_text(review_text, reply_markup=review_markup)
                 raise StopPropagation
             if text == "⚙️ پنل مدیریت":
@@ -2222,7 +2224,7 @@ def register(app, config):
         ):
             return
 
-        review_text, review_markup = pending_payment_review()
+        review_text, review_markup = pending_payment_review(query.from_user.id, config)
         await query.message.edit_text(
             review_text,
             reply_markup=review_markup
