@@ -52,9 +52,14 @@ def init_db():
             referral_by INTEGER,
             referral_success INTEGER DEFAULT 0,
             referral_reward_count INTEGER DEFAULT 0,
-            low_volume_warned INTEGER DEFAULT 0
+            low_volume_warned INTEGER DEFAULT 0,
+            is_blocked INTEGER NOT NULL DEFAULT 0
         )
     """)
+    user_columns = {row["name"] for row in cur.execute("PRAGMA table_info(users)").fetchall()}
+    if "is_blocked" not in user_columns:
+        cur.execute("ALTER TABLE users ADD COLUMN is_blocked INTEGER NOT NULL DEFAULT 0")
+
     cur.execute("""
         CREATE TABLE IF NOT EXISTS broadcast_chats (
             chat_id INTEGER PRIMARY KEY,
@@ -88,6 +93,7 @@ def init_db():
             final_price INTEGER DEFAULT 0,
             coupon TEXT,
             receipt_file_id TEXT,
+            receipt_submitted_at TEXT,
             status TEXT DEFAULT 'pending',
             created_at TEXT,
             approved_at TEXT
@@ -238,6 +244,12 @@ def init_db():
     order_columns = {row["name"] for row in cur.execute("PRAGMA table_info(orders)").fetchall()}
     if "payment_method" not in order_columns:
         cur.execute("ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'card'")
+    if "receipt_submitted_at" not in order_columns:
+        cur.execute("ALTER TABLE orders ADD COLUMN receipt_submitted_at TEXT")
+    cur.execute("""
+        CREATE INDEX IF NOT EXISTS idx_orders_receipt_auto_approval
+        ON orders(status, receipt_submitted_at)
+    """)
 
     cur.execute("""
         CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_reference_once
@@ -399,6 +411,28 @@ def get_user(user_id):
     conn.close()
 
     return dict(row) if row else None
+
+
+def is_user_blocked(user_id):
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT is_blocked FROM users WHERE id = ?",
+        (int(user_id),)
+    ).fetchone()
+    conn.close()
+    return bool(row and row["is_blocked"])
+
+
+def set_user_blocked(user_id, blocked=True):
+    conn = get_connection()
+    cur = conn.execute(
+        "UPDATE users SET is_blocked = ? WHERE id = ?",
+        (1 if blocked else 0, int(user_id))
+    )
+    changed = cur.rowcount == 1
+    conn.commit()
+    conn.close()
+    return changed
 
 
 def remember_chat(chat_id, chat_type=None, title=None):
@@ -843,6 +877,25 @@ def get_pending_orders():
     return [dict(row) for row in rows]
 
 
+def get_due_receipt_orders(delay_minutes=0, limit=50):
+    """Return pending card orders whose receipt has reached its auto-approval delay."""
+    delay_minutes = max(0, min(int(delay_minutes), 525600))
+    conn = get_connection()
+    rows = conn.execute("""
+        SELECT *
+        FROM orders
+        WHERE status = 'pending'
+          AND COALESCE(receipt_file_id, '') != ''
+          AND receipt_submitted_at IS NOT NULL
+          AND julianday('now', 'localtime') >=
+              julianday(receipt_submitted_at) + (? / 1440.0)
+        ORDER BY receipt_submitted_at ASC, id ASC
+        LIMIT ?
+    """, (delay_minutes, max(1, int(limit)))).fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
+
+
 def get_orders_count():
     conn = get_connection()
 
@@ -892,9 +945,9 @@ def set_receipt(order_id, file_id, file_unique_id=None):
         return False
     cur.execute("""
         UPDATE orders
-        SET receipt_file_id = ?
+        SET receipt_file_id = ?, receipt_submitted_at = ?
         WHERE id = ? AND status = 'pending'
-    """, (file_id, order_id))
+    """, (file_id, now(), order_id))
     changed = cur.rowcount
     if changed:
         conn.commit()
