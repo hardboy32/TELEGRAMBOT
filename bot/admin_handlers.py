@@ -737,9 +737,15 @@ def auto_approval_text():
         "60": "۱ ساعت پس از دریافت رسید",
         "120": "۲ ساعت پس از دریافت رسید",
     }
+    api_status = (
+        "🟢 کلید اتصال AliHapp تنظیم شده است."
+        if AliHappClient().configured
+        else "🔴 کلید ALIHAPP_API_KEY تنظیم نشده؛ تأیید خودکار و ساخت سرویس اجرا نخواهد شد."
+    )
     return (
         "⏱️ تنظیم تأیید خودکار رسیدها\n\n"
-        f"وضعیت فعلی: {labels[value]}\n\n"
+        f"وضعیت فعلی: {labels[value]}\n"
+        f"{api_status}\n\n"
         "در حالت خودکار، پس از پایان زمان انتخاب‌شده، سفارش به‌صورت خودکار تأیید و ساخت سرویس شروع می‌شود.\n\n"
         "⚠️ این قابلیت واریز واقعی را از بانک بررسی نمی‌کند؛ فقط دریافت عکس رسید را مبنا قرار می‌دهد. "
         "بنابراین رسید جعلی هم ممکن است باعث فعال‌شدن سرویس شود. حالت دستی امن‌ترین گزینه است."
@@ -1949,6 +1955,12 @@ def register(app, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
         value = query.data.rsplit("_", 1)[1]
+        if value != "manual" and not AliHappClient().configured:
+            await query.answer(
+                "ابتدا کلید ALIHAPP_API_KEY را در تنظیمات هاست وارد کنید.",
+                show_alert=True
+            )
+            return
         set_setting("receipt_auto_approve_minutes", value)
         await query.message.edit_text(
             "✅ تنظیم تأیید رسید ذخیره شد.\n\n" + auto_approval_text(),
