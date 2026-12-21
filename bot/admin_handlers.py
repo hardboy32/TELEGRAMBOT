@@ -1,6 +1,7 @@
 import os
 import html
 import asyncio
+import re
 from types import SimpleNamespace
 from pyrogram import filters, StopPropagation, enums
 from pyrogram.errors import MessageNotModified
@@ -12,7 +13,7 @@ from pyrogram.types import (
 )
 
 from bot.helpers import (
-    admin, format_price, save_config, format_jalali_datetime,
+    admin, primary_admin, format_price, save_config, format_jalali_datetime,
     service_name_from_volume, service_name_after_volume_change,
     service_admin_button_label
 )
@@ -35,6 +36,7 @@ from bot.backup import (
 
 from bot.database import (
     get_pending_orders,
+    get_pending_payment_invoices,
     get_order,
     approve_order,
     reject_order,
@@ -262,6 +264,50 @@ def admin_panel_keyboard():
             ],
         ]
     )
+
+
+def payment_admin_reply_menu():
+    """A restricted keyboard for secondary admins: payment review only."""
+    return ReplyKeyboardMarkup(
+        [
+            [KeyboardButton("🧾 پرداخت‌های در انتظار")],
+            [KeyboardButton("🏠 منوی کاربر")]
+        ],
+        resize_keyboard=True,
+        is_persistent=True
+    )
+
+
+def payment_admin_panel_keyboard():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🧾 پرداخت‌های در انتظار", callback_data="admin_pending")]
+    ])
+
+
+def pending_payment_review():
+    orders = get_pending_orders()
+    invoices = get_pending_payment_invoices()
+    rows = []
+    for order in orders:
+        order_type = order.get("order_type", "buy")
+        request_icon = "🛒" if order_type == "buy" else "🔄"
+        rows.append([InlineKeyboardButton(
+            f"{request_icon} سفارش #{order['id']} | {order.get('service_name') or '—'} | "
+            f"{format_price(order.get('final_price'))} | "
+            f"{'📎 رسید دارد' if order.get('receipt_file_id') else '⏳ بدون رسید'}",
+            callback_data=f"admin_order_{order['id']}"
+        )])
+    for invoice in invoices:
+        label = "شارژ کیف پول" if invoice.get("invoice_type") == "wallet_topup" else (invoice.get("title") or "فاکتور")
+        remaining = max(0, int(invoice.get("total_amount") or 0) - int(invoice.get("paid_amount") or 0))
+        rows.append([InlineKeyboardButton(
+            f"💳 فاکتور #{invoice['id']} | {label} | {format_price(remaining)} تومان",
+            callback_data=f"admin_invoice_review_{invoice['id']}"
+        )])
+    rows.append([InlineKeyboardButton("⬅️ بازگشت", callback_data="admin_home")])
+    if not orders and not invoices:
+        return "🧾 هیچ پرداختی با رسیدِ در انتظار بررسی وجود ندارد.", InlineKeyboardMarkup(rows)
+    return "🧾 پرداخت‌های دارای رسید و در انتظار بررسی:", InlineKeyboardMarkup(rows)
 
 
 def restore_confirm_keyboard():
@@ -497,7 +543,7 @@ def _order_callback_user_id(client, query):
     return order.get("user_id") if order else None
 
 
-def order_keyboard(order_id, has_receipt=True, status="pending"):
+def order_keyboard(order_id, has_receipt=True, status="pending", allow_delete=True):
     rows = []
     if status == "pending" and has_receipt:
         rows.append([
@@ -515,7 +561,7 @@ def order_keyboard(order_id, has_receipt=True, status="pending"):
             "⏳ منتظر ارسال رسید مشتری",
             callback_data=f"admin_order_{order_id}"
         )])
-    if status == "pending":
+    if status == "pending" and allow_delete:
         rows.append([InlineKeyboardButton(
             "🗑 حذف سفارش بدون اطلاع کاربر",
             callback_data=f"admin_delete_silent_{order_id}"
@@ -700,8 +746,7 @@ def _configured_admin_ids(config):
 
 
 def _is_primary_admin(user_id, config):
-    ids = _configured_admin_ids(config)
-    return bool(ids and int(user_id) == ids[0])
+    return primary_admin(user_id, config)
 
 
 def _auto_approval_value():
@@ -785,6 +830,28 @@ def admin_management_keyboard(config):
 
 def register(app, config):
 
+    @app.on_callback_query(group=-100)
+    async def restrict_secondary_admin_callbacks(client, query):
+        user_id = query.from_user.id if query.from_user else None
+        if not user_id or not admin(user_id, config) or _is_primary_admin(user_id, config):
+            return
+        data = str(query.data or "")
+        allowed = (
+            data in {"admin_home", "admin_pending"}
+            or bool(re.fullmatch(
+                r"admin_(?:order|approve|reject|invoice_review|invoice_approve|invoice_partial)_\d+",
+                data
+            ))
+        )
+        if allowed:
+            return
+        if data.startswith(("admin_", "ali_admin_", "svc_", "store_")):
+            await query.answer(
+                "این اکانت فقط دسترسی بررسی و تأیید پرداخت‌ها را دارد.",
+                show_alert=True
+            )
+            raise StopPropagation
+
     # Track every chat where the bot receives an update.
     @app.on_message(filters.all, group=-100)
     async def remember_broadcast_destination(client, message):
@@ -806,7 +873,7 @@ def register(app, config):
     )
     async def admin_broadcast_message(client, message):
         user_id = message.from_user.id if message.from_user else None
-        if not user_id or not admin(user_id, config):
+        if not user_id or not primary_admin(user_id, config):
             return
         if (admin_states.get(user_id) or {}).get("step") != "broadcast":
             return
@@ -869,6 +936,7 @@ def register(app, config):
             "❌ لغو سفارش",
             "🏠 منوی کاربر",
             "🧾 سفارش‌های در انتظار",
+            "🧾 پرداخت‌های در انتظار",
             "📦 مدیریت سرویس‌ها",
             "👥 کاربران",
             "📊 آمار",
@@ -901,17 +969,21 @@ def register(app, config):
         if not admin(user_id, config):
             return
 
-        await message.reply_text(
-            "👋 سلام ادمین عزیز.\n\n"
-            "⚙️ پنل مدیریت برای شما فعال است.",
-            reply_markup=admin_reply_menu()
-        )
-
-        await message.reply_text(
-            "⚙️ پنل مدیریت",
-            reply_markup=admin_panel_keyboard()
-        )
-
+        if _is_primary_admin(user_id, config):
+            await message.reply_text(
+                "👋 سلام مدیر اصلی عزیز.\n\n⚙️ دسترسی کامل مدیریت برای شما فعال است.",
+                reply_markup=admin_reply_menu()
+            )
+            await message.reply_text("⚙️ پنل مدیریت", reply_markup=admin_panel_keyboard())
+        else:
+            await message.reply_text(
+                "👋 سلام. دسترسی شما محدود به بررسی پرداخت‌ها و شارژ کیف پول است.",
+                reply_markup=payment_admin_reply_menu()
+            )
+            await message.reply_text(
+                "🧾 پنل بررسی پرداخت‌ها",
+                reply_markup=payment_admin_panel_keyboard()
+            )
         raise StopPropagation
 
     # =========================================================
@@ -929,16 +1001,18 @@ def register(app, config):
         if not admin(user_id, config):
             return
 
-        await message.reply_text(
-            "⚙️ پنل مدیریت",
-            reply_markup=admin_reply_menu()
-        )
-
-        await message.reply_text(
-            "از منوی مدیریت انتخاب کنید:",
-            reply_markup=admin_panel_keyboard()
-        )
-
+        if _is_primary_admin(user_id, config):
+            await message.reply_text("⚙️ پنل مدیریت", reply_markup=admin_reply_menu())
+            await message.reply_text("از منوی مدیریت انتخاب کنید:", reply_markup=admin_panel_keyboard())
+        else:
+            await message.reply_text(
+                "🧾 پنل بررسی پرداخت‌ها",
+                reply_markup=payment_admin_reply_menu()
+            )
+            await message.reply_text(
+                "فقط رسید سفارش‌ها و فاکتورهای پرداختی را می‌توانید بررسی کنید.",
+                reply_markup=payment_admin_panel_keyboard()
+            )
         raise StopPropagation
 
     # =========================================================
@@ -959,6 +1033,98 @@ def register(app, config):
             return
 
         text = message.text.strip()
+
+        if not _is_primary_admin(user_id, config):
+            state = admin_states.get(user_id) or {}
+            if state.get("step") == "invoice_partial_amount":
+                try:
+                    amount = int(text.replace(",", "").replace("٬", ""))
+                    if amount <= 0:
+                        raise ValueError("مبلغ باید بیشتر از صفر باشد.")
+                    result = record_invoice_partial_payment(
+                        state["invoice_id"], amount, created_by=user_id
+                    )
+                    if not result:
+                        raise ValueError("فاکتور دیگر در انتظار پرداخت نیست.")
+                except ValueError as exc:
+                    await message.reply_text(str(exc) or "مبلغ معتبر نیست.")
+                    raise StopPropagation
+                invoice_id = state["invoice_id"]
+                admin_states.pop(user_id, None)
+                if result["completed"]:
+                    invoice = get_invoice(invoice_id) or {}
+                    if invoice.get("invoice_type") == "wallet_topup":
+                        topup_amount = int(invoice.get("base_amount") or result["paid_amount"])
+                        bonus_percent = get_wallet_bonus_percent()
+                        bonus = topup_amount * bonus_percent // 100
+                        customer_message = (
+                            f"✅ شارژ کیف پول شما تکمیل شد.\n"
+                            f"💵 مبلغ شارژ: {format_price(topup_amount)} تومان\n"
+                            f"🎁 هدیه {bonus_percent}٪: {format_price(bonus)} تومان\n"
+                            f"💰 موجودی جدید: {format_price(get_wallet_balance(result['user_id']))} تومان"
+                        )
+                        await message.reply_text(f"✅ شارژ کیف پول فاکتور #{invoice_id} تکمیل شد.")
+                    else:
+                        customer_message = f"✅ پرداخت فاکتور #{invoice_id} به‌طور کامل ثبت شد."
+                        await message.reply_text(f"✅ پرداخت فاکتور #{invoice_id} کامل شد.")
+                    try:
+                        await client.send_message(result["user_id"], customer_message)
+                    except Exception:
+                        pass
+                else:
+                    await message.reply_text(
+                        f"✅ پرداخت جزئی ثبت شد.\nپرداخت‌شده: {format_price(result['paid_amount'])} تومان\n"
+                        f"مانده فاکتور: {format_price(result['remaining'])} تومان"
+                    )
+                    try:
+                        await client.send_message(
+                            result["user_id"],
+                            f"💳 پرداخت جزئی فاکتور #{invoice_id} ثبت شد.\n"
+                            f"مانده قابل پرداخت: {format_price(result['remaining'])} تومان"
+                        )
+                    except Exception:
+                        pass
+                raise StopPropagation
+
+            if text in {"🧾 سفارش‌های در انتظار", "🧾 پرداخت‌های در انتظار"}:
+                review_text, review_markup = pending_payment_review()
+                await message.reply_text(review_text, reply_markup=review_markup)
+                raise StopPropagation
+            if text == "⚙️ پنل مدیریت":
+                admin_states.pop(user_id, None)
+                await message.reply_text(
+                    "🧾 پنل بررسی پرداخت‌ها",
+                    reply_markup=payment_admin_reply_menu()
+                )
+                await message.reply_text(
+                    "فقط رسید سفارش‌ها و فاکتورهای پرداختی در دسترس شماست.",
+                    reply_markup=payment_admin_panel_keyboard()
+                )
+                raise StopPropagation
+            if text == "🏠 منوی کاربر":
+                admin_states.pop(user_id, None)
+                await message.reply_text(
+                    "🏠 منوی کاربر",
+                    reply_markup=main_menu(config, is_admin=False)
+                )
+                raise StopPropagation
+            if state:
+                admin_states.pop(user_id, None)
+                await message.reply_text(
+                    "⛔ دسترسی شما فقط برای بررسی پرداخت‌هاست؛ عملیات قبلی لغو شد."
+                )
+                raise StopPropagation
+            restricted_menu_labels = {
+                "📦 مدیریت سرویس‌ها", "👥 کاربران", "📊 آمار", "🎟️ کد تخفیف",
+                "🎁 پاداش‌های دعوت", "📢 پیام همگانی", "⚙️ تنظیمات دکمه‌ها",
+                "💳 تنظیمات پرداخت", "💰 قیمت هر گیگ", "💰 تنظیمات مالی",
+                "🤝 مدیریت همکاران", "📚 مدیریت آموزش", "💾 پشتیبان‌گیری",
+                "♻️ بازگردانی بکاپ", "⏱️ تأیید خودکار رسید"
+            }
+            if text in restricted_menu_labels:
+                await message.reply_text("⛔ این بخش فقط برای مدیر اصلی فعال است.")
+                raise StopPropagation
+            return
 
         # =====================================================
         # دکمه ثابت پنل مدیریت
@@ -1925,19 +2091,27 @@ def register(app, config):
         # Returning to the main admin panel must cancel that state too.
         _ali_admin_states.pop(query.from_user.id, None)
 
-        await query.message.edit_text(
-            "⚙️ پنل مدیریت — از دکمه‌های پایین استفاده کنید."
-        )
-
-        await query.message.reply_text(
-            "منوی مدیریت فعال است.",
-            reply_markup=admin_reply_menu()
-        )
-        await query.message.reply_text(
-            "از بخش‌های پنل مدیریت انتخاب کنید:",
-            reply_markup=admin_panel_keyboard()
-        )
-
+        admin_states.pop(query.from_user.id, None)
+        _ali_admin_states.pop(query.from_user.id, None)
+        if _is_primary_admin(query.from_user.id, config):
+            await query.message.edit_text("⚙️ پنل مدیریت — از دکمه‌های پایین استفاده کنید.")
+            await query.message.reply_text("منوی مدیریت فعال است.", reply_markup=admin_reply_menu())
+            await query.message.reply_text(
+                "از بخش‌های پنل مدیریت انتخاب کنید:",
+                reply_markup=admin_panel_keyboard()
+            )
+        else:
+            await query.message.edit_text(
+                "🧾 پنل بررسی پرداخت‌ها\n\nدسترسی شما فقط شامل رسید سفارش‌ها و پرداخت فاکتورهاست."
+            )
+            await query.message.reply_text(
+                "پرداخت‌های در انتظار بررسی:",
+                reply_markup=payment_admin_reply_menu()
+            )
+            await query.message.reply_text(
+                "برای مشاهده رسیدها، این گزینه را بزنید:",
+                reply_markup=payment_admin_panel_keyboard()
+            )
         await query.answer()
 
     @app.on_callback_query(filters.regex("^admin_auto_approval$"))
@@ -2047,59 +2221,11 @@ def register(app, config):
         ):
             return
 
-        orders = get_pending_orders()
-
-        if not orders:
-
-            await query.message.edit_text(
-                "🧾 هیچ سفارش در انتظاری وجود ندارد.",
-                reply_markup=back_admin_keyboard()
-            )
-
-            await query.answer()
-            return
-
-        rows = []
-
-        for order in orders:
-
-            order_type = order.get(
-                "order_type",
-                "buy"
-            )
-
-            request_icon = (
-                "🛒"
-                if order_type == "buy"
-                else "🔄"
-            )
-
-            rows.append(
-                [
-                    InlineKeyboardButton(
-                        f"{request_icon} #{order['id']} | "
-                        f"{order['service_name']} | "
-                        f"{format_price(order['final_price'])} | "
-                        f"{'📎 رسید دارد' if order.get('receipt_file_id') else '⏳ بدون رسید'}",
-                        callback_data=f"admin_order_{order['id']}"
-                    )
-                ]
-            )
-
-        rows.append(
-            [
-                InlineKeyboardButton(
-                    "⬅️ بازگشت",
-                    callback_data="admin_home"
-                )
-            ]
-        )
-
+        review_text, review_markup = pending_payment_review()
         await query.message.edit_text(
-            "🧾 سفارش‌های در انتظار:",
-            reply_markup=InlineKeyboardMarkup(rows)
+            review_text,
+            reply_markup=review_markup
         )
-
         await query.answer()
 
     # =========================================================
@@ -2178,7 +2304,8 @@ def register(app, config):
             reply_markup=order_keyboard(
                 order_id,
                 has_receipt=bool(str(order.get("receipt_file_id") or "").strip()),
-                status=order.get("status", "pending")
+                status=order.get("status", "pending"),
+                allow_delete=_is_primary_admin(query.from_user.id, config)
             ),
             parse_mode=enums.ParseMode.HTML
         )
@@ -3167,6 +3294,45 @@ def register(app, config):
             )
         await query.answer("ثبت شد.")
 
+    @app.on_callback_query(filters.regex(r"^admin_invoice_review_\d+$"))
+    async def admin_invoice_review(client, query):
+        if not admin(query.from_user.id, config):
+            await query.answer("دسترسی ندارید.", show_alert=True)
+            return
+        invoice_id = int(query.data.rsplit("_", 1)[1])
+        invoice = get_invoice(invoice_id)
+        if (not invoice or invoice.get("status") != "pending"
+                or not invoice.get("approval_required", 1)
+                or not str(invoice.get("receipt_file_id") or "").strip()):
+            await query.answer("این فاکتور رسید معتبرِ در انتظار بررسی ندارد.", show_alert=True)
+            return
+        remaining = max(0, int(invoice.get("total_amount") or 0) - int(invoice.get("paid_amount") or 0))
+        label = "شارژ کیف پول" if invoice.get("invoice_type") == "wallet_topup" else (invoice.get("title") or "فاکتور پرداختی")
+        await query.message.edit_text(
+            f"💳 بررسی پرداخت فاکتور #{invoice_id}\n\n"
+            f"👤 شناسه مشتری: <code>{invoice['user_id']}</code>\n"
+            f"📌 عنوان: {html.escape(str(label))}\n"
+            f"💰 مبلغ کل: {format_price(invoice.get('total_amount'))} تومان\n"
+            f"✅ پرداخت قبلی: {format_price(invoice.get('paid_amount') or 0)} تومان\n"
+            f"💵 مانده: {format_price(remaining)} تومان\n"
+            f"📅 تاریخ: {format_jalali_datetime(invoice.get('created_at'))}",
+            parse_mode=enums.ParseMode.HTML,
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("✅ تأیید پرداخت کامل", callback_data=f"admin_invoice_approve_{invoice_id}")],
+                [InlineKeyboardButton("💳 ثبت پرداخت جزئی", callback_data=f"admin_invoice_partial_{invoice_id}")],
+                [InlineKeyboardButton("⬅️ بازگشت", callback_data="admin_pending")]
+            ])
+        )
+        try:
+            await client.send_photo(
+                query.from_user.id,
+                invoice["receipt_file_id"],
+                caption=f"🧾 رسید فاکتور #{invoice_id}"
+            )
+        except Exception as exc:
+            print(f"Invoice review receipt send failed #{invoice_id}: {exc}")
+        await query.answer()
+
     @app.on_callback_query(filters.regex(r"^admin_invoice_partial_\d+$"))
     async def admin_invoice_partial(client, query):
         if not admin(query.from_user.id, config):
@@ -4150,7 +4316,8 @@ def register(app, config):
 
     @app.on_callback_query(filters.regex(r"^admin_wallet_\d+$"))
     async def admin_wallet_detail(client, query):
-        if not admin(query.from_user.id, config):
+        if not primary_admin(query.from_user.id, config):
+            await query.answer("فقط مدیر اصلی به مدیریت کیف پول کاربران دسترسی دارد.", show_alert=True)
             return
         target_id = int(query.data.rsplit("_", 1)[1])
         balance = get_wallet_balance(target_id)
@@ -4183,7 +4350,8 @@ def register(app, config):
 
     @app.on_callback_query(filters.regex(r"^admin_wallet_adjust_\d+$"))
     async def admin_wallet_adjust_start(client, query):
-        if not admin(query.from_user.id, config):
+        if not primary_admin(query.from_user.id, config):
+            await query.answer("فقط مدیر اصلی می‌تواند موجودی را دستی تغییر دهد.", show_alert=True)
             return
         target_id = int(query.data.rsplit("_", 1)[1])
         admin_states[query.from_user.id] = {
@@ -4200,7 +4368,7 @@ def register(app, config):
     @app.on_message(filters.private & filters.text, group=-10)
     async def admin_wallet_adjust_input(client, message):
         user_id = message.from_user.id
-        if not admin(user_id, config):
+        if not primary_admin(user_id, config):
             return
         state = admin_states.get(user_id) or {}
         step = state.get("step")
