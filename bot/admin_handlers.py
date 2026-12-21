@@ -149,6 +149,14 @@ def admin_reply_menu():
                 KeyboardButton("📦 مدیریت سرویس‌ها")
             ],
             [
+                KeyboardButton("🧰 مدیریت اشتراک‌ها"),
+                KeyboardButton("👮 مدیریت ادمین‌ها")
+            ],
+            [
+                KeyboardButton("⏱️ تأیید خودکار رسید"),
+                KeyboardButton("💰 تنظیمات مالی")
+            ],
+            [
                 KeyboardButton("👥 کاربران"),
                 KeyboardButton("📊 آمار")
             ],
@@ -986,7 +994,6 @@ def register(app, config):
                 "👋 سلام مدیر اصلی عزیز.\n\n⚙️ دسترسی کامل مدیریت برای شما فعال است.",
                 reply_markup=admin_reply_menu()
             )
-            await message.reply_text("⚙️ پنل مدیریت", reply_markup=admin_panel_keyboard())
         else:
             await message.reply_text(
                 "👋 سلام. دسترسی شما محدود به بررسی پرداخت‌ها و شارژ کیف پول است.",
@@ -1015,15 +1022,14 @@ def register(app, config):
 
         if _is_primary_admin(user_id, config):
             await message.reply_text("⚙️ پنل مدیریت", reply_markup=admin_reply_menu())
-            await message.reply_text("از منوی مدیریت انتخاب کنید:", reply_markup=admin_panel_keyboard())
         else:
             await message.reply_text(
                 "🧾 پنل بررسی پرداخت‌ها",
                 reply_markup=payment_admin_reply_menu()
             )
             await message.reply_text(
-                "فقط رسید سفارش‌ها و فاکتورهای پرداختی را می‌توانید بررسی کنید.",
-                reply_markup=payment_admin_panel_keyboard()
+                "فقط رسید سفارش‌ها و فاکتورهای پرداختی را می‌توانید بررسی کنید. از دکمه پایین صفحه استفاده کنید.",
+                reply_markup=payment_admin_reply_menu()
             )
         raise StopPropagation
 
@@ -1110,8 +1116,8 @@ def register(app, config):
                     reply_markup=payment_admin_reply_menu()
                 )
                 await message.reply_text(
-                    "فقط رسید سفارش‌ها و فاکتورهای پرداختی در دسترس شماست.",
-                    reply_markup=payment_admin_panel_keyboard()
+                    "فقط رسید سفارش‌ها و فاکتورهای پرداختی در دسترس شماست. از دکمه پایین صفحه استفاده کنید.",
+                    reply_markup=payment_admin_reply_menu()
                 )
                 raise StopPropagation
             if text == "🏠 منوی کاربر":
@@ -1156,8 +1162,8 @@ def register(app, config):
                 reply_markup=admin_reply_menu()
             )
             await message.reply_text(
-                "از بخش‌های پنل مدیریت انتخاب کنید:",
-                reply_markup=admin_panel_keyboard()
+                "از دکمه‌های پایین صفحه برای ورود به بخش‌های مدیریت استفاده کنید.",
+                reply_markup=admin_reply_menu()
             )
 
             raise StopPropagation
@@ -1207,6 +1213,33 @@ def register(app, config):
                 reply_markup=InlineKeyboardMarkup(rows)
             )
 
+            raise StopPropagation
+
+        if text == "🧰 مدیریت اشتراک‌ها":
+            admin_states.pop(user_id, None)
+            await message.reply_text(
+                "🧰 مدیریت اشتراک‌ها را باز کنید:",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton("ورود به مدیریت اشتراک‌ها", callback_data="ali_admin_home")
+                ]])
+            )
+            raise StopPropagation
+
+        if text == "⏱️ تأیید خودکار رسید":
+            admin_states.pop(user_id, None)
+            await message.reply_text(
+                auto_approval_text(),
+                reply_markup=auto_approval_keyboard()
+            )
+            raise StopPropagation
+
+        if text == "👮 مدیریت ادمین‌ها":
+            admin_states.pop(user_id, None)
+            await message.reply_text(
+                admin_management_text(config),
+                reply_markup=admin_management_keyboard(config),
+                parse_mode=enums.ParseMode.HTML
+            )
             raise StopPropagation
 
         if text == "📦 مدیریت سرویس‌ها":
@@ -2111,8 +2144,8 @@ def register(app, config):
             await query.message.edit_text("⚙️ پنل مدیریت — از دکمه‌های پایین استفاده کنید.")
             await query.message.reply_text("منوی مدیریت فعال است.", reply_markup=admin_reply_menu())
             await query.message.reply_text(
-                "از بخش‌های پنل مدیریت انتخاب کنید:",
-                reply_markup=admin_panel_keyboard()
+                "از دکمه‌های پایین صفحه برای ورود به بخش‌های مدیریت استفاده کنید.",
+                reply_markup=admin_reply_menu()
             )
         else:
             await query.message.edit_text(
@@ -2123,8 +2156,8 @@ def register(app, config):
                 reply_markup=payment_admin_reply_menu()
             )
             await query.message.reply_text(
-                "برای مشاهده رسیدها، این گزینه را بزنید:",
-                reply_markup=payment_admin_panel_keyboard()
+                "برای مشاهده رسیدها از دکمه پایین صفحه استفاده کنید.",
+                reply_markup=payment_admin_reply_menu()
             )
         await query.answer()
 
