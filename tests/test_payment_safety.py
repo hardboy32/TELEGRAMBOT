@@ -108,6 +108,7 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertIsNone(invoice["receipt_file_id"])
         self.assertEqual(invoice["paid_amount"], 1000)
         self.assertFalse(database.reject_invoice_receipt(invoice_id))
+        self.assertFalse(database.mark_invoice_paid(invoice_id, created_by=10))
         self.assertFalse(database.set_invoice_receipt(invoice_id, "reused", "bad-unique"))
 
         self.assertTrue(database.set_invoice_receipt(invoice_id, "new-receipt", "new-unique"))
