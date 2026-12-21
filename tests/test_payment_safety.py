@@ -95,6 +95,20 @@ class PaymentSafetyTests(unittest.TestCase):
             discount_percent=0, final_price=1000
         )
 
+    def test_rejected_invoice_receipt_can_be_replaced_without_losing_partial_payments(self):
+        invoice_id = database.create_wallet_topup_invoice(100, 5000)
+        self.assertTrue(database.set_invoice_receipt(invoice_id, "bad-receipt", "bad-unique"))
+        self.assertTrue(database.reject_invoice_receipt(invoice_id))
+        invoice = database.get_invoice(invoice_id)
+        self.assertEqual(invoice["status"], "pending")
+        self.assertIsNone(invoice["receipt_file_id"])
+        self.assertEqual(invoice["paid_amount"], 0)
+        self.assertFalse(database.reject_invoice_receipt(invoice_id))
+        self.assertFalse(database.set_invoice_receipt(invoice_id, "reused", "bad-unique"))
+        self.assertTrue(database.set_invoice_receipt(invoice_id, "new-receipt", "new-unique"))
+        self.assertTrue(database.mark_invoice_paid(invoice_id, created_by=9))
+        self.assertEqual(database.get_wallet_balance(100), 5500)
+
     def test_pending_invoice_queue_only_returns_receipts_ready_for_review(self):
         database.add_or_update_user(101, "second", "Second")
         ready = database.create_wallet_topup_invoice(100, 5000)
