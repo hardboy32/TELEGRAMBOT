@@ -2704,6 +2704,14 @@ def mark_invoice_paid(invoice_id, created_by=None, paid_amount=None):
         conn.close()
         return False
     invoice = dict(row)
+    if (
+        bool(invoice.get("approval_required", 1))
+        and int(invoice.get("total_amount") or 0) > 0
+        and not str(invoice.get("receipt_file_id") or "").strip()
+    ):
+        conn.rollback()
+        conn.close()
+        return False
     other_order = cur.execute(
         "SELECT id FROM orders WHERE user_id = ? AND status = 'pending' LIMIT 1",
         (invoice["user_id"],)
