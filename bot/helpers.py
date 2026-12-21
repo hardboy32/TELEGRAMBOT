@@ -58,20 +58,28 @@ def service_name_from_volume(volume_gb):
 def service_admin_button_label(service):
     """Show package size once, even when the standard name is already '20GB'."""
     name = str(service.get("name") or "").strip()
-    volume_label = service_name_from_volume(service.get("volume_gb") or 0)
+    try:
+        volume_label = service_name_from_volume(service.get("volume_gb"))
+    except (TypeError, ValueError):
+        volume_label = "حجم نامشخص"
     package_label = (
         name if name.casefold() == volume_label.casefold()
-        else f"{name} | {volume_label}"
+        else f"{name} | {volume_label}" if name
+        else volume_label
     )
     return f"{package_label} | {format_price(service.get('price'))} تومان"
 
 
 def service_name_after_volume_change(current_name, current_volume, new_volume):
     """Keep custom labels; update labels that were generated from the old volume."""
-    old_default = service_name_from_volume(current_volume)
-    if str(current_name or "").strip().casefold() == old_default.casefold():
+    name = str(current_name or "").strip()
+    try:
+        old_default = service_name_from_volume(current_volume)
+    except (TypeError, ValueError):
+        old_default = ""
+    if not name or name.casefold() == old_default.casefold():
         return service_name_from_volume(new_volume)
-    return str(current_name or "").strip()
+    return name
 
 
 def format_price(value):
