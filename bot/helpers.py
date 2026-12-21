@@ -39,11 +39,19 @@ def admin(uid, config):
     """Return True for the primary admin and all payment-only admins."""
     try:
         target = int(uid)
-        return target > 0 and target in {
-            int(value) for value in config.get("admin_ids", [])
-        }
     except (TypeError, ValueError):
         return False
+    if target <= 0:
+        return False
+    ids = set()
+    for value in config.get("admin_ids", []):
+        try:
+            admin_id = int(value)
+        except (TypeError, ValueError):
+            continue
+        if admin_id > 0:
+            ids.add(admin_id)
+    return target in ids
 
 
 def primary_admin(uid, config):
