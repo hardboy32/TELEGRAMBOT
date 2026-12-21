@@ -95,6 +95,17 @@ class PaymentSafetyTests(unittest.TestCase):
             discount_percent=0, final_price=1000
         )
 
+    def test_pending_invoice_queue_only_returns_receipts_ready_for_review(self):
+        database.add_or_update_user(101, "second", "Second")
+        ready = database.create_wallet_topup_invoice(100, 5000)
+        waiting = database.create_wallet_topup_invoice(101, 7000)
+        self.assertTrue(database.set_invoice_receipt(ready, "ready-receipt"))
+        self.assertEqual(
+            [item["id"] for item in database.get_pending_payment_invoices()],
+            [ready]
+        )
+        self.assertEqual(database.get_invoice(waiting)["status"], "pending")
+
     def test_user_can_be_blocked_and_unblocked(self):
         self.assertFalse(database.is_user_blocked(100))
         self.assertTrue(database.set_user_blocked(100, True))
