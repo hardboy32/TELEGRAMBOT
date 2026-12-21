@@ -5,7 +5,7 @@ from pyrogram.types import (
 )
 
 from bot.helpers import (
-    admin,
+    primary_admin,
     save_config
 )
 
@@ -151,7 +151,7 @@ def register(app, config):
         if command not in {"⏸ کنترل فروش", "کنترل فروش"}:
             return
 
-        if not admin(
+        if not primary_admin(
             message.from_user.id,
             config
         ):
@@ -225,7 +225,7 @@ def register(app, config):
         query
     ):
 
-        if not admin(
+        if not primary_admin(
             query.from_user.id,
             config
         ):
@@ -265,7 +265,7 @@ def register(app, config):
         query
     ):
 
-        if not admin(
+        if not primary_admin(
             query.from_user.id,
             config
         ):
@@ -304,7 +304,7 @@ def register(app, config):
         query
     ):
 
-        if not admin(
+        if not primary_admin(
             query.from_user.id,
             config
         ):
