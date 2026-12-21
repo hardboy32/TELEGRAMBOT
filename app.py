@@ -8,7 +8,7 @@ from pyrogram import Client
 from bot.database import init_db, get_setting, set_setting
 from bot.helpers import save_config
 from bot.user_handlers import register as register_users
-from bot.admin_handlers import register as register_admin
+from bot.admin_handlers import register as register_admin, stop_auto_approval_worker
 from bot.store_control import register as register_store_control
 from bot.ali_admin import register as register_ali_admin
 
@@ -446,6 +446,11 @@ async def main():
         raise
 
     finally:
+
+        try:
+            await stop_auto_approval_worker()
+        except Exception as e:
+            print(f"Auto approval worker stop error: {e}")
 
         try:
             await stop_hermes_monitor()
