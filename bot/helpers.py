@@ -55,16 +55,20 @@ def admin(uid, config):
 
 
 def primary_admin(uid, config):
-    """Only the first configured admin may access full bot management."""
+    """Only the first valid configured admin may access full bot management."""
     try:
-        ids = []
-        for value in config.get("admin_ids", []):
-            admin_id = int(value)
-            if admin_id > 0 and admin_id not in ids:
-                ids.append(admin_id)
-        return bool(ids and int(uid) == ids[0])
+        target = int(uid)
     except (TypeError, ValueError):
         return False
+    ids = []
+    for value in config.get("admin_ids", []):
+        try:
+            admin_id = int(value)
+        except (TypeError, ValueError):
+            continue
+        if admin_id > 0 and admin_id not in ids:
+            ids.append(admin_id)
+    return bool(ids and target == ids[0])
 
 
 def referral_link(username, uid):
