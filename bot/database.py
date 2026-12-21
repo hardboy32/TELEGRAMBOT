@@ -945,10 +945,11 @@ def set_receipt(order_id, file_id, file_unique_id=None):
     cur = conn.cursor()
     cur.execute("BEGIN IMMEDIATE")
     order = cur.execute(
-        "SELECT status FROM orders WHERE id = ?",
+        "SELECT status, receipt_file_id FROM orders WHERE id = ?",
         (order_id,)
     ).fetchone()
-    if not order or order["status"] != "pending":
+    if (not order or order["status"] != "pending"
+            or str(order["receipt_file_id"] or "").strip()):
         conn.rollback()
         conn.close()
         return False
@@ -2639,10 +2640,11 @@ def set_invoice_receipt(invoice_id, file_id, file_unique_id=None):
     cur = conn.cursor()
     cur.execute("BEGIN IMMEDIATE")
     invoice = cur.execute(
-        "SELECT status FROM invoices WHERE id = ?",
+        "SELECT status, receipt_file_id FROM invoices WHERE id = ?",
         (invoice_id,)
     ).fetchone()
-    if not invoice or invoice["status"] != "pending":
+    if (not invoice or invoice["status"] != "pending"
+            or str(invoice["receipt_file_id"] or "").strip()):
         conn.rollback()
         conn.close()
         return False
