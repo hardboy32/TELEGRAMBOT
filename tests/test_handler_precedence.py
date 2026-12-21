@@ -137,6 +137,14 @@ class HandlerPrecedenceTests(unittest.TestCase):
             service_name_after_volume_change("VIP Europe", 20, 30),
             "VIP Europe"
         )
+        self.assertEqual(
+            service_name_after_volume_change("", 20, 30),
+            "30GB"
+        )
+        self.assertEqual(
+            service_name_after_volume_change("Old label", None, 30),
+            "Old label"
+        )
 
     def test_admin_service_add_flow_asks_only_for_volume(self):
         add_handler = _function("bot/admin_handlers.py", "admin_add_service")
