@@ -174,14 +174,23 @@ class HandlerPrecedenceTests(unittest.TestCase):
         self.assertIn('step in ("service_name", "service_volume")', source)
         self.assertIn("service_name_from_volume(volume)", source)
 
-    def test_admin_panel_entry_points_show_inline_management_options(self):
+    def test_admin_panel_entry_points_use_bottom_reply_keyboard_only(self):
         admin_text = _function("bot/admin_handlers.py", "admin_text")
         source = ast.get_source_segment(
             (ROOT / "bot/admin_handlers.py").read_text(encoding="utf-8"),
             admin_text
         )
         self.assertIn('if text == "⚙️ پنل مدیریت":', source)
-        self.assertIn("reply_markup=admin_panel_keyboard()", source)
+        self.assertIn("reply_markup=admin_reply_menu()", source)
+        self.assertNotIn("reply_markup=admin_panel_keyboard()", source)
+
+        admin_start = _function("bot/admin_handlers.py", "admin_start")
+        start_source = ast.get_source_segment(
+            (ROOT / "bot/admin_handlers.py").read_text(encoding="utf-8"),
+            admin_start
+        )
+        self.assertIn("reply_markup=admin_reply_menu()", start_source)
+        self.assertNotIn("admin_panel_keyboard()", start_source)
 
     def test_admin_panel_exposes_auto_approval_and_admin_management(self):
         panel = _function("bot/admin_handlers.py", "admin_panel_keyboard")
