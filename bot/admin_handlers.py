@@ -812,6 +812,7 @@ def admin_management_text(config):
         lines.append("هیچ ادمینی ثبت نشده است.")
     lines.extend([
         "",
+        "ادمین‌های اضافه‌شده فقط به بررسی و تأیید/رد پرداخت‌ها و شارژ کیف پول دسترسی دارند؛ دسترسی کامل فقط برای مدیر اصلی است.\n"
         "برای دریافت پیام‌های سفارش و پرداخت، ادمین جدید باید حداقل یک‌بار ربات را Start کرده باشد."
     ])
     return "\n".join(lines)
@@ -1472,7 +1473,7 @@ def register(app, config):
                 try:
                     await client.send_message(
                         target_id,
-                        "👮 شما به‌عنوان ادمین ربات Hermes VPN اضافه شدید. برای ورود به پنل، /admin را بزنید."
+                        "👮 شما به‌عنوان ادمین پرداخت‌های Hermes VPN اضافه شدید. دسترسی شما فقط برای بررسی و تأیید/رد پرداخت‌هاست. برای ورود، /admin را بزنید."
                     )
                 except Exception as notify_error:
                     print(f"New admin start notification failed for {target_id}: {notify_error}")
