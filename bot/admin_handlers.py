@@ -1051,7 +1051,7 @@ def register(app, config):
                         raise ValueError("مبلغ باید بیشتر از صفر باشد.")
                     result = record_invoice_partial_payment(
                         state["invoice_id"], amount, created_by=user_id,
-                        expected_receipt_file_id=state.get("receipt_file_id")
+                        expected_receipt_file_id=state.get("receipt_file_id", "")
                     )
                     if not result:
                         raise ValueError("فاکتور دیگر در انتظار پرداخت نیست.")
@@ -1526,7 +1526,7 @@ def register(app, config):
                     raise ValueError("مبلغ باید بیشتر از صفر باشد.")
                 result = record_invoice_partial_payment(
                     state["invoice_id"], amount, created_by=user_id,
-                    expected_receipt_file_id=state.get("receipt_file_id")
+                    expected_receipt_file_id=state.get("receipt_file_id", "")
                 )
                 if not result:
                     raise ValueError("فاکتور دیگر در انتظار پرداخت نیست.")
