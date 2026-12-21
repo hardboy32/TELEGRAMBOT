@@ -13,7 +13,8 @@ from pyrogram.types import (
 
 from bot.helpers import (
     admin, format_price, save_config, format_jalali_datetime,
-    service_name_from_volume, service_name_after_volume_change
+    service_name_from_volume, service_name_after_volume_change,
+    service_admin_button_label
 )
 from bot.alihapp import (
     AliHappClient, AliHappError, extract_user_data, extract_subscription_url
@@ -417,8 +418,7 @@ def service_admin_keyboard(services):
         rows.append(
             [
                 InlineKeyboardButton(
-                    f"{status} {service['name']} | "
-                    f"{format_price(service['price'])} تومان",
+                    f"{status} {service_admin_button_label(service)}",
                     callback_data=f"admin_service_{service['id']}"
                 )
             ]
