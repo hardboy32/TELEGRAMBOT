@@ -36,9 +36,27 @@ def calc(price, percent):
 
 
 def admin(uid, config):
-    return int(uid) in [
-        int(x) for x in config.get("admin_ids", [])
-    ]
+    """Return True for the primary admin and all payment-only admins."""
+    try:
+        target = int(uid)
+        return target > 0 and target in {
+            int(value) for value in config.get("admin_ids", [])
+        }
+    except (TypeError, ValueError):
+        return False
+
+
+def primary_admin(uid, config):
+    """Only the first configured admin may access full bot management."""
+    try:
+        ids = []
+        for value in config.get("admin_ids", []):
+            admin_id = int(value)
+            if admin_id > 0 and admin_id not in ids:
+                ids.append(admin_id)
+        return bool(ids and int(uid) == ids[0])
+    except (TypeError, ValueError):
+        return False
 
 
 def referral_link(username, uid):
