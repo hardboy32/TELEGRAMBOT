@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 
 from bot.user_handlers import _workflow_feature_key, _workflow_sales_gate_key
-from bot.helpers import service_name_from_volume
+from bot.helpers import service_name_from_volume, service_name_after_volume_change
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -129,6 +129,14 @@ class HandlerPrecedenceTests(unittest.TestCase):
         self.assertEqual(service_name_from_volume("500"), "500GB")
         with self.assertRaises(ValueError):
             service_name_from_volume(0)
+        self.assertEqual(
+            service_name_after_volume_change("20GB", 20, 30),
+            "30GB"
+        )
+        self.assertEqual(
+            service_name_after_volume_change("VIP Europe", 20, 30),
+            "VIP Europe"
+        )
 
     def test_admin_service_add_flow_asks_only_for_volume(self):
         add_handler = _function("bot/admin_handlers.py", "admin_add_service")
