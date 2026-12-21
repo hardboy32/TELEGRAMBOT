@@ -11,7 +11,10 @@ from pyrogram.types import (
     InlineKeyboardButton
 )
 
-from bot.helpers import admin, format_price, save_config, format_jalali_datetime, service_name_from_volume
+from bot.helpers import (
+    admin, format_price, save_config, format_jalali_datetime,
+    service_name_from_volume, service_name_after_volume_change
+)
 from bot.alihapp import (
     AliHappClient, AliHappError, extract_user_data, extract_subscription_url
 )
@@ -1796,30 +1799,28 @@ def register(app, config):
 
         if step == "svc_edit_vol":
 
+            raw_volume = text.replace(",", "").replace("٬", "").strip()
+            digit_map = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
             try:
-                volume = int(text.strip())
+                volume = int(raw_volume.translate(digit_map))
+                if volume < 10 or volume > 10000:
+                    raise ValueError
             except ValueError:
-
                 await message.reply_text(
-                    "❌ یک عدد معتبر بفرست."
+                    "❌ حجم باید یک عدد صحیح بین ۱۰ تا ۱۰۰۰۰ گیگابایت باشد."
                 )
-
                 raise StopPropagation
 
-            if volume < 10:
-
-                await message.reply_text(
-                    "❌ حداقل حجم بسته باید ۱۰ گیگابایت باشد."
-                )
-
+            service = get_service(state.get("service_id"))
+            if not service:
+                admin_states.pop(user_id, None)
+                await message.reply_text("❌ سرویس موردنظر پیدا نشد؛ دوباره از فهرست انتخاب کنید.")
                 raise StopPropagation
 
-            current_name = str(service.get("name") or "").strip()
-            old_default_name = service_name_from_volume(service.get("volume_gb") or 0)
-            new_name = (
-                service_name_from_volume(volume)
-                if current_name.casefold() == old_default_name.casefold()
-                else current_name
+            new_name = service_name_after_volume_change(
+                service.get("name"),
+                service.get("volume_gb"),
+                volume
             )
             update_service(
                 state["service_id"],
@@ -1830,7 +1831,9 @@ def register(app, config):
             admin_states.pop(user_id, None)
 
             await message.reply_text(
-                f"✅ حجم سرویس به {volume}GB تغییر کرد.",
+                "✅ مشخصات حجم بسته به‌روزرسانی شد.\n\n"
+                f"📦 نام بسته: {new_name}\n"
+                f"💾 حجم جدید: {volume}GB",
                 reply_markup=admin_reply_menu()
             )
 
