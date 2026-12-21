@@ -877,6 +877,21 @@ def get_pending_orders():
     return [dict(row) for row in rows]
 
 
+def get_pending_payment_invoices():
+    """Return manual-payment invoices that have a receipt ready for review."""
+    conn = get_connection()
+    rows = conn.execute("""
+        SELECT *
+        FROM invoices
+        WHERE status = 'pending'
+          AND approval_required = 1
+          AND COALESCE(receipt_file_id, '') != ''
+        ORDER BY id ASC
+    """).fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
+
+
 def get_due_receipt_orders(delay_minutes=0, limit=50):
     """Return pending card orders whose receipt has reached its auto-approval delay."""
     delay_minutes = max(0, min(int(delay_minutes), 525600))
