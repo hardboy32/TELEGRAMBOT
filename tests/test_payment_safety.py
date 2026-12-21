@@ -103,6 +103,14 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertTrue(database.set_user_blocked(100, False))
         self.assertFalse(database.is_user_blocked(100))
 
+    def test_receipt_can_be_approved_only_once_for_multiple_admins(self):
+        order_id = self._order()
+        self.assertTrue(database.set_receipt(order_id, "receipt-once", "unique-once"))
+        self.assertTrue(database.approve_order(order_id, created_by=9))
+        self.assertFalse(database.approve_order(order_id, created_by=10))
+        self.assertEqual(database.get_order(order_id)["status"], "approved")
+        self.assertEqual(database.get_due_receipt_orders(0), [])
+
     def test_receipt_submission_time_controls_auto_approval_due_list(self):
         order_id = self._order()
         self.assertTrue(database.set_receipt(order_id, "receipt-file", "receipt-unique"))
