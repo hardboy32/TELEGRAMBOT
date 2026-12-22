@@ -2051,8 +2051,8 @@ def register(app, config):
             ).strip() or "نام ثبت نشده"
             customer_username = getattr(telegram_user, "username", None)
             customer_line = (
-                f'👤 مشتری: <a href="tg://user?id={user_id}">{html.escape(customer_name)}</a>\\n'
-                + (f"🔗 نام کاربری: @{html.escape(customer_username)}\\n" if customer_username else "")
+                f'👤 مشتری: <a href="tg://user?id={user_id}">{html.escape(customer_name)}</a>\n'
+                + (f"🔗 نام کاربری: @{html.escape(customer_username)}\n" if customer_username else "")
                 + f"🆔 شناسه: <code>{user_id}</code>"
             )
             invoice_heading = (
@@ -2065,10 +2065,10 @@ def register(app, config):
                     await client.send_photo(
                         admin_id, message.photo.file_id,
                         caption=(
-                            f"{invoice_heading} #{invoice_id}\\n"
-                            f"{customer_line}\\n"
-                            f"💵 مبلغ کل فاکتور: {format_price(invoice['total_amount'])} تومان\\n"
-                            f"💳 پرداخت قبلی: {format_price(invoice.get('paid_amount') or 0)} تومان\\n"
+                            f"{invoice_heading} #{invoice_id}\n"
+                            f"{customer_line}\n"
+                            f"💵 مبلغ کل فاکتور: {format_price(invoice['total_amount'])} تومان\n"
+                            f"💳 پرداخت قبلی: {format_price(invoice.get('paid_amount') or 0)} تومان\n"
                             f"📌 مانده قابل پرداخت: {format_price(invoice_remaining)} تومان"
                         ),
                         parse_mode=enums.ParseMode.HTML,
