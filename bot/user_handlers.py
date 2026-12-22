@@ -2321,15 +2321,15 @@ def register(app, config):
         bonus_percent = _wallet_bonus_percent()
         bonus = amount * bonus_percent // 100
         bonus_notice = (
-            f"🎁 هدیه پس از تأیید پرداخت ({bonus_percent}٪): {format_price(bonus)} تومان\\n\\n"
-            if bonus_percent > 0 else "🎁 هدیه شارژ کیف پول در حال حاضر غیرفعال است.\\n\\n"
+            f"🎁 هدیه پس از تأیید پرداخت ({bonus_percent}٪): {format_price(bonus)} تومان\n\n"
+            if bonus_percent > 0 else "🎁 هدیه شارژ کیف پول در حال حاضر غیرفعال است.\n\n"
         )
         await query.message.reply_text(
-            f"💰 درخواست شارژ کیف پول #{invoice_id} ثبت شد.\\n"
-            f"مبلغ واریزی: {format_price(amount)} تومان\\n"
+            f"💰 درخواست شارژ کیف پول #{invoice_id} ثبت شد.\n"
+            f"مبلغ واریزی: {format_price(amount)} تومان\n"
             + bonus_notice
-            + f"💳 شماره کارت: {config.get('payment_card', 'YOUR_CARD')}\\n"
-            + f"👤 صاحب کارت: {config.get('payment_name', 'CARD_OWNER')}\\n\\n"
+            + f"💳 شماره کارت: {config.get('payment_card', 'YOUR_CARD')}\n"
+            + f"👤 صاحب کارت: {config.get('payment_name', 'CARD_OWNER')}\n\n"
             + "پس از واریز، دکمه زیر را بزنید و عکس رسید را ارسال کنید. "
             + "مبلغ شارژ و هدیه بعد از تأیید مدیریت به کیف پول اضافه می‌شود.",
             reply_markup=InlineKeyboardMarkup([[
