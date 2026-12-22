@@ -1451,7 +1451,10 @@ def register(app, config):
                 if amount <= 0:
                     raise ValueError
             except ValueError:
-                await message.reply_text("❌ مبلغ شارژ باید یک عدد صحیح و بیشتر از صفر باشد. دوباره مبلغ را به تومان وارد کنید:")
+                await message.reply_text(
+                    "❌ مبلغ معتبر نیست. مبلغ کامل را به تومان وارد کنید؛ "
+                    "مثلاً برای ۴۵۰ هزار تومان عدد ۴۵۰۰۰۰ را بنویسید (نه ۴۵۰):"
+                )
                 return
             try:
                 invoice_id = create_wallet_topup_invoice(user_id, amount)
