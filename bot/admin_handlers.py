@@ -3360,15 +3360,24 @@ def register(app, config):
             await query.answer("این فاکتور رسید معتبرِ در انتظار بررسی ندارد.", show_alert=True)
             return
         remaining = max(0, int(invoice.get("total_amount") or 0) - int(invoice.get("paid_amount") or 0))
-        label = "شارژ کیف پول" if invoice.get("invoice_type") == "wallet_topup" else (invoice.get("title") or "فاکتور پرداختی")
+        label = "درخواست شارژ کیف پول" if invoice.get("invoice_type") == "wallet_topup" else (invoice.get("title") or "فاکتور پرداختی")
+        customer = get_user(invoice["user_id"]) or {}
+        customer_name = " ".join(
+            part for part in (customer.get("first_name"), customer.get("last_name")) if part
+        ).strip() or "نام ثبت نشده"
+        customer_username = str(customer.get("username") or "").strip().lstrip("@")
+        customer_link = f'<a href="tg://user?id={int(invoice["user_id"])}">{html.escape(customer_name)}</a>'
         await query.message.edit_text(
-            f"💳 بررسی پرداخت فاکتور #{invoice_id}\n\n"
-            f"👤 شناسه مشتری: <code>{invoice['user_id']}</code>\n"
-            f"📌 عنوان: {html.escape(str(label))}\n"
-            f"💰 مبلغ کل: {format_price(invoice.get('total_amount'))} تومان\n"
-            f"✅ پرداخت قبلی: {format_price(invoice.get('paid_amount') or 0)} تومان\n"
-            f"💵 مانده: {format_price(remaining)} تومان\n"
-            f"📅 تاریخ: {format_jalali_datetime(invoice.get('created_at'))}",
+            f"💳 بررسی {'شارژ کیف پول' if invoice.get('invoice_type') == 'wallet_topup' else 'فاکتور پرداختی'} #{invoice_id}\n\n"
+            f"👤 مشتری: {customer_link}\n"
+            + (f"🔗 نام کاربری: @{html.escape(customer_username)}\n" if customer_username else "")
+            + f"🆔 شناسه: <code>{invoice['user_id']}</code>\n"
+            f"📌 نوع درخواست: {html.escape(str(label))}\n"
+            f"💰 مبلغ درخواستی: {format_price(invoice.get('total_amount'))} تومان\n"
+            f"✅ پرداخت قبلی ثبت‌شده: {format_price(invoice.get('paid_amount') or 0)} تومان\n"
+            f"💵 مانده فاکتور: {format_price(remaining)} تومان\n"
+            f"📅 تاریخ درخواست: {format_jalali_datetime(invoice.get('created_at'))}\n\n"
+            "⚠️ مبلغ واریزی روی رسید بانکی را با مبلغ درخواستی بالا تطبیق دهید؛ تصویر رسید به‌تنهایی تأیید بانکی محسوب نمی‌شود.",
             parse_mode=enums.ParseMode.HTML,
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("✅ تأیید پرداخت کامل", callback_data=f"admin_invoice_approve_{invoice_id}_{payment_receipt_token(invoice['receipt_file_id'])}")],
@@ -3381,7 +3390,11 @@ def register(app, config):
             await client.send_photo(
                 query.from_user.id,
                 invoice["receipt_file_id"],
-                caption=f"🧾 رسید فاکتور #{invoice_id}"
+                caption=(
+                    f"{'💰 درخواست شارژ کیف پول' if invoice.get('invoice_type') == 'wallet_topup' else '🧾 فاکتور پرداختی'} #{invoice_id}\n"
+                    f"👤 {customer_name} | 🆔 {invoice['user_id']}\n"
+                    f"💵 مبلغ درخواستی: {format_price(invoice.get('total_amount'))} تومان"
+                )
             )
         except Exception as exc:
             print(f"Invoice review receipt send failed #{invoice_id}: {exc}")
