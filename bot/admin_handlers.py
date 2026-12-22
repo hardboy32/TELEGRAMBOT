@@ -310,8 +310,12 @@ def pending_payment_review(user_id=None, config=None):
     for invoice in invoices:
         label = "شارژ کیف پول" if invoice.get("invoice_type") == "wallet_topup" else (invoice.get("title") or "فاکتور")
         remaining = max(0, int(invoice.get("total_amount") or 0) - int(invoice.get("paid_amount") or 0))
+        customer = get_user(invoice["user_id"]) or {}
+        customer_name = " ".join(
+            part for part in (customer.get("first_name"), customer.get("last_name")) if part
+        ).strip() or str(customer.get("username") or invoice["user_id"])
         rows.append([InlineKeyboardButton(
-            f"💳 فاکتور #{invoice['id']} | {label} | {format_price(remaining)} تومان",
+            f"💳 {customer_name[:22]} | #{invoice['id']} | {label} | {format_price(remaining)} تومان",
             callback_data=f"admin_invoice_review_{invoice['id']}"
         )])
     rows.append([InlineKeyboardButton("⬅️ بازگشت", callback_data="admin_home")])
