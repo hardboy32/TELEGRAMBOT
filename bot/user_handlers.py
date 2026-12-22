@@ -1456,28 +1456,27 @@ def register(app, config):
                     "مثلاً برای ۴۵۰ هزار تومان عدد ۴۵۰۰۰۰ را بنویسید (نه ۴۵۰):"
                 )
                 return
-            try:
-                invoice_id = create_wallet_topup_invoice(user_id, amount)
-            except ValueError as e:
-                await message.reply_text(f"⛔ {e}")
-                return
-            user_states.pop(user_id, None)
-            bonus_notice = (
-                f"🎁 هدیه پس از تأیید پرداخت ({_wallet_bonus_percent()}٪): {format_price(amount * _wallet_bonus_percent() // 100)} تومان\n\n"
-                if _wallet_bonus_percent() > 0
-                else "🎁 هدیه شارژ کیف پول در حال حاضر غیرفعال است.\n\n"
-            )
+            bonus_percent = _wallet_bonus_percent()
+            bonus = amount * bonus_percent // 100
+            user_states[user_id] = {
+                "step": "wallet_amount_confirm",
+                "amount": amount,
+            }
             await message.reply_text(
-                f"💰 درخواست شارژ کیف پول #{invoice_id} ثبت شد.\n"
-                f"مبلغ واریزی: {format_price(amount)} تومان\n"
-                + bonus_notice
-                + f"💳 شماره کارت: {config.get('payment_card', 'YOUR_CARD')}\n"
-                + f"👤 صاحب کارت: {config.get('payment_name', 'CARD_OWNER')}\n\n"
-                + "پس از واریز، دکمه زیر را بزنید و عکس رسید را ارسال کنید. "
-                + "مبلغ شارژ و هدیه بعد از تأیید مدیریت به کیف پول اضافه می‌شود.",
-                reply_markup=InlineKeyboardMarkup([[
-                    InlineKeyboardButton("📸 ارسال رسید شارژ", callback_data=f"invoice_pay_{invoice_id}")
-                ]])
+                "🔎 <b>تأیید مبلغ شارژ کیف پول</b>\n\n"
+                f"💵 مبلغی که وارد کرده‌اید: <b>{format_price(amount)} تومان</b>\n"
+                f"🎁 هدیه احتمالی ({bonus_percent}٪): <b>{format_price(bonus)} تومان</b>\n"
+                f"💰 مجموع اعتبار پس از تأیید پرداخت: <b>{format_price(amount + bonus)} تومان</b>\n\n"
+                "لطفاً مبلغ را با دقت بررسی کنید.\n"
+                "مثلاً ۴۵۰٬۰۰۰ تومان را باید به‌شکل <code>450000</code> وارد کنید؛ "
+                "<code>450</code> یعنی فقط چهارصد و پنجاه تومان.\n\n"
+                "اگر مبلغ درست است، تأیید کنید؛ در غیر این صورت اصلاح مبلغ را بزنید.",
+                parse_mode=enums.ParseMode.HTML,
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("✅ تأیید مبلغ و ادامه", callback_data="wallet_topup_confirm")],
+                    [InlineKeyboardButton("✏️ اصلاح مبلغ", callback_data="wallet_topup_edit")],
+                    [InlineKeyboardButton("❌ لغو", callback_data="user_home")],
+                ])
             )
             return
 
@@ -2292,6 +2291,52 @@ def register(app, config):
         user_states[query.from_user.id] = {"step": "wallet_amount"}
         await query.message.reply_text("💳 مبلغ موردنظر برای شارژ کیف پول را به تومان وارد کنید:")
         await query.answer()
+
+    @app.on_callback_query(filters.regex("^wallet_topup_(confirm|edit)$"))
+    async def wallet_topup_confirm(client, query):
+        if query.from_user.id != query.message.chat.id:
+            await query.answer("این گزینه فقط برای صاحب حساب است.", show_alert=True)
+            return
+        user_id = query.from_user.id
+        state = user_states.get(user_id) or {}
+        if state.get("step") != "wallet_amount_confirm":
+            await query.answer("درخواست شارژ منقضی شده است؛ دوباره شروع کنید.", show_alert=True)
+            return
+        if query.data == "wallet_topup_edit":
+            user_states[user_id] = {"step": "wallet_amount"}
+            await query.message.reply_text("💳 مبلغ کامل شارژ را به تومان وارد کنید؛ مثلاً 450000 برای چهارصد و پنجاه هزار تومان:")
+            await query.answer()
+            return
+        amount = int(state.get("amount") or 0)
+        if amount <= 0:
+            user_states.pop(user_id, None)
+            await query.answer("مبلغ درخواست معتبر نیست؛ دوباره تلاش کنید.", show_alert=True)
+            return
+        try:
+            invoice_id = create_wallet_topup_invoice(user_id, amount)
+        except ValueError as exc:
+            await query.answer(str(exc), show_alert=True)
+            return
+        user_states.pop(user_id, None)
+        bonus_percent = _wallet_bonus_percent()
+        bonus = amount * bonus_percent // 100
+        bonus_notice = (
+            f"🎁 هدیه پس از تأیید پرداخت ({bonus_percent}٪): {format_price(bonus)} تومان\\n\\n"
+            if bonus_percent > 0 else "🎁 هدیه شارژ کیف پول در حال حاضر غیرفعال است.\\n\\n"
+        )
+        await query.message.reply_text(
+            f"💰 درخواست شارژ کیف پول #{invoice_id} ثبت شد.\\n"
+            f"مبلغ واریزی: {format_price(amount)} تومان\\n"
+            + bonus_notice
+            + f"💳 شماره کارت: {config.get('payment_card', 'YOUR_CARD')}\\n"
+            + f"👤 صاحب کارت: {config.get('payment_name', 'CARD_OWNER')}\\n\\n"
+            + "پس از واریز، دکمه زیر را بزنید و عکس رسید را ارسال کنید. "
+            + "مبلغ شارژ و هدیه بعد از تأیید مدیریت به کیف پول اضافه می‌شود.",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("📸 ارسال رسید شارژ", callback_data=f"invoice_pay_{invoice_id}")
+            ]])
+        )
+        await query.answer("فاکتور شارژ ساخته شد.")
 
     @app.on_callback_query(filters.regex("^invoice_pay_[0-9]+$"))
     async def invoice_pay(client, query):
