@@ -2040,16 +2040,38 @@ def register(app, config):
                 0,
                 int(invoice["total_amount"]) - int(invoice.get("paid_amount") or 0)
             )
+            # Include the customer's Telegram identity; a numeric ID alone is
+            # not enough for an administrator to identify the payer.
+            telegram_user = message.from_user
+            customer_name = " ".join(
+                part for part in (
+                    getattr(telegram_user, "first_name", None),
+                    getattr(telegram_user, "last_name", None),
+                ) if part
+            ).strip() or "نام ثبت نشده"
+            customer_username = getattr(telegram_user, "username", None)
+            customer_line = (
+                f'👤 مشتری: <a href="tg://user?id={user_id}">{html.escape(customer_name)}</a>\\n'
+                + (f"🔗 نام کاربری: @{html.escape(customer_username)}\\n" if customer_username else "")
+                + f"🆔 شناسه: <code>{user_id}</code>"
+            )
+            invoice_heading = (
+                "💰 درخواست شارژ کیف پول"
+                if invoice.get("invoice_type") == "wallet_topup"
+                else "🧾 رسید فاکتور پرداختی"
+            )
             for admin_id in _admin_recipient_ids(config):
                 try:
                     await client.send_photo(
                         admin_id, message.photo.file_id,
                         caption=(
-                            f"رسید فاکتور #{invoice_id} | مشتری {user_id}\n"
-                            f"مبلغ کل: {format_price(invoice['total_amount'])} تومان | "
-                            f"پرداخت قبلی: {format_price(invoice.get('paid_amount') or 0)} تومان\n"
-                            f"مانده قابل پرداخت: {format_price(invoice_remaining)} تومان"
+                            f"{invoice_heading} #{invoice_id}\\n"
+                            f"{customer_line}\\n"
+                            f"💵 مبلغ کل فاکتور: {format_price(invoice['total_amount'])} تومان\\n"
+                            f"💳 پرداخت قبلی: {format_price(invoice.get('paid_amount') or 0)} تومان\\n"
+                            f"📌 مانده قابل پرداخت: {format_price(invoice_remaining)} تومان"
                         ),
+                        parse_mode=enums.ParseMode.HTML,
                         reply_markup=InlineKeyboardMarkup([
                             [InlineKeyboardButton("✅ تأیید پرداخت کامل", callback_data=f"admin_invoice_approve_{invoice_id}_{payment_receipt_token(receipt_id)}")],
                             [InlineKeyboardButton("💳 ثبت پرداخت جزئی", callback_data=f"admin_invoice_partial_{invoice_id}_{payment_receipt_token(receipt_id)}")],
