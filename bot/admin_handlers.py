@@ -174,6 +174,7 @@ def admin_reply_menu():
                 KeyboardButton("💰 قیمت هر گیگ")
             ],
             [KeyboardButton("🤝 مدیریت همکاران")],
+            [KeyboardButton("🎥 مدیریت استریمرها")],
             [KeyboardButton("📚 مدیریت آموزش")],
             [
                 KeyboardButton("🏠 منوی کاربر")
@@ -979,6 +980,7 @@ def register(app, config):
             "💰 تنظیمات مالی",
             "🧰 مدیریت اشتراک‌ها", "👮 مدیریت ادمین‌ها", "⏱️ تأیید خودکار رسید",
             "🤝 مدیریت همکاران",
+            "🎥 مدیریت استریمرها",
             "📚 مدیریت آموزش",
             "💾 پشتیبان‌گیری",
             "♻️ بازگردانی بکاپ",
@@ -1149,7 +1151,7 @@ def register(app, config):
                 "📦 مدیریت سرویس‌ها", "👥 کاربران", "📊 آمار", "🎟️ کد تخفیف",
                 "🎁 پاداش‌های دعوت", "📢 پیام همگانی", "⚙️ تنظیمات دکمه‌ها",
                 "💳 تنظیمات پرداخت", "💰 قیمت هر گیگ", "💰 تنظیمات مالی",
-                "🤝 مدیریت همکاران", "📚 مدیریت آموزش", "💾 پشتیبان‌گیری",
+                "🤝 مدیریت همکاران", "🎥 مدیریت استریمرها", "📚 مدیریت آموزش", "💾 پشتیبان‌گیری",
                 "♻️ بازگردانی بکاپ", "⏱️ تأیید خودکار رسید", "⏸ کنترل فروش"
             }
             if text in restricted_menu_labels:
@@ -1397,6 +1399,16 @@ def register(app, config):
             await message.reply_text(
                 financial_settings_text(),
                 reply_markup=financial_settings_keyboard()
+            )
+            raise StopPropagation
+
+        if text == "🎥 مدیریت استریمرها":
+            admin_states.pop(user_id, None)
+            await message.reply_text(
+                "🎥 مدیریت استریمرها",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton("ورود به مدیریت استریمرها", callback_data="admin_affiliates")
+                ]])
             )
             raise StopPropagation
 
