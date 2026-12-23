@@ -1,4 +1,5 @@
 import html
+from pyrogram.enums import ParseMode
 import re
 import sqlite3
 
@@ -341,7 +342,7 @@ def register(app, config):
         link = f"https://t.me/{me.username}?start={affiliate['code']}" if affiliate["active"] else None
         await message.reply_text(
             _affiliate_text(affiliate, affiliate_summary(affiliate["user_id"]), link),
-            parse_mode="html"
+            parse_mode=ParseMode.HTML
         )
 
     @app.on_callback_query(filters.regex(r"^affiliate_dashboard$"))
@@ -354,7 +355,7 @@ def register(app, config):
         link = f"https://t.me/{me.username}?start={affiliate['code']}" if affiliate["active"] else None
         await query.message.reply_text(
             _affiliate_text(affiliate, affiliate_summary(affiliate["user_id"]), link),
-            parse_mode="html"
+            parse_mode=ParseMode.HTML
         )
         await query.answer()
 
@@ -372,7 +373,7 @@ def register(app, config):
                 callback_data=f"admin_aff_detail_{item['user_id']}"
             )])
         rows.append([InlineKeyboardButton("⬅️ بازگشت", callback_data="admin_home")])
-        await query.message.edit_text("🎥 <b>مدیریت استریمرها</b>", reply_markup=InlineKeyboardMarkup(rows), parse_mode="html")
+        await query.message.edit_text("🎥 <b>مدیریت استریمرها</b>", reply_markup=InlineKeyboardMarkup(rows), parse_mode=ParseMode.HTML)
         await query.answer()
 
     @app.on_callback_query(filters.regex(r"^admin_aff_add$"))
@@ -404,7 +405,7 @@ def register(app, config):
             [InlineKeyboardButton("🔴/🟢 فعال یا غیرفعال", callback_data=f"admin_aff_toggle_{affiliate_id}")],
             [InlineKeyboardButton("⬅️ فهرست استریمرها", callback_data="admin_affiliates")]
         ]
-        await query.message.edit_text(_affiliate_text(affiliate, stats, link), reply_markup=InlineKeyboardMarkup(rows), parse_mode="html")
+        await query.message.edit_text(_affiliate_text(affiliate, stats, link), reply_markup=InlineKeyboardMarkup(rows), parse_mode=ParseMode.HTML)
         await query.answer()
 
     @app.on_callback_query(filters.regex(r"^admin_aff_(percent|payout)_\d+$"))
@@ -439,7 +440,7 @@ def register(app, config):
                 [InlineKeyboardButton("💸 ثبت تسویه", callback_data=f"admin_aff_payout_{affiliate_id}")],
                 [InlineKeyboardButton("🔴/🟢 فعال یا غیرفعال", callback_data=f"admin_aff_toggle_{affiliate_id}")],
                 [InlineKeyboardButton("⬅️ فهرست استریمرها", callback_data="admin_affiliates")]
-            ]), parse_mode="html"
+            ]), parse_mode=ParseMode.HTML
         )
 
     @app.on_callback_query(
@@ -503,7 +504,7 @@ def register(app, config):
                 link = f"https://t.me/{me.username}?start={code}"
                 await message.reply_text(
                     f"✅ استریمر ثبت شد.\nنام: {html.escape(state['display_name'])}\nدرصد: {percent}٪\nلینک:\n<code>{html.escape(link)}</code>",
-                    parse_mode="html"
+                    parse_mode=ParseMode.HTML
                 )
                 try:
                     await client.send_message(
