@@ -78,6 +78,9 @@ class AffiliateAccountingTests(unittest.TestCase):
         self.assertEqual(affiliate["final_price"], 1000)
         self.assertEqual(affiliate["discount_percent"], 0)
         self.assertIsNone(affiliate["coupon"])
+        # Clear the deliberately unpaid draft before testing the wallet path;
+        # normal checkout correctly blocks a second simultaneous order.
+        self.assertTrue(database.reject_order(affiliate_order))
 
         ordinary_order = database.create_order(
             user_id=101,
