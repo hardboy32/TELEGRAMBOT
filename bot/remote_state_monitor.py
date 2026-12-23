@@ -111,20 +111,13 @@ async def _check_remote_state():
                 mark_remote_state_ready()
             return
 
-        local_db_time = _file_mtime(DB_PATH)
         local_config_time = _file_mtime(CONFIG_PATH)
-        remote_db_time = _remote_updated_at(db_message) if db_message else None
         remote_config_time = _remote_updated_at(config_message) if config_message else None
 
-        # Compare each remote artifact with its matching local file. Comparing
-        # the DB timestamp to max(DB, config) could hide a newer config backup.
-        db_is_newer = bool(
-            db_message and (
-                local_db_time is None
-                or (remote_db_time is not None
-                    and remote_db_time > local_db_time + MIN_REMOTE_ADVANTAGE_SECONDS)
-            )
-        )
+        # Backup message time is the upload time, not the time of the last
+        # database transaction. Never use it to replace a healthy live DB.
+        # restore_from_remote independently restores a DB only if it is
+        # missing or fails validation, while config freshness is checked here.
         config_is_newer = bool(
             config_message and (
                 local_config_time is None
@@ -133,17 +126,8 @@ async def _check_remote_state():
             )
         )
 
-        if db_is_newer or config_is_newer:
-            newer_parts = []
-            if db_is_newer:
-                newer_parts.append("database")
-            if config_is_newer:
-                newer_parts.append("configuration")
-            print(
-                "Remote State Monitor: remote "
-                + " and ".join(newer_parts)
-                + " state is newer; restoring remote state."
-            )
+        if config_is_newer:
+            print("Remote State Monitor: remote configuration is newer; restoring configuration only.")
             restored = await remote_storage.restore_from_remote()
             if restored:
                 _reload_runtime_config()
