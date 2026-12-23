@@ -36,6 +36,7 @@ from bot.database import (
     get_wallet_bonus_percent,
     get_partner_discount_percent,
     is_affiliate_referred,
+    is_affiliate_limited_customer,
     save_subscription,
     get_subscription_by_order,
     claim_free_test, complete_free_test, release_free_test_claim,
@@ -209,7 +210,7 @@ def _wallet_home_text(balance, user_id=None):
         if bonus_percent > 0
         else (
             "🎁 برای این حساب پاداش شارژ و بازگشت وجه اعمال نمی‌شود."
-            if user_id is not None and is_affiliate_referred(user_id)
+            if user_id is not None and is_affiliate_limited_customer(user_id)
             else "🎁 پاداش شارژ و بازگشت وجه کیف پول در حال حاضر غیرفعال است."
         )
     )
@@ -877,7 +878,7 @@ def register(app, config):
                 "discount": _partner_discount_percent(user_id)
             }
 
-            if prev.get("coupon") and not is_affiliate_referred(user_id):
+            if prev.get("coupon") and not is_affiliate_limited_customer(user_id):
                 user_states[user_id]["coupon"] = prev["coupon"]
                 user_states[user_id]["discount"] = prev.get(
                     "discount",
@@ -1516,7 +1517,7 @@ def register(app, config):
                 return
             total = volume_gb * unit_price
             service = {"id": None, "name": f"حجم دلخواه {volume_gb}GB", "volume_gb": volume_gb, "price": total}
-            if is_affiliate_referred(user_id):
+            if is_affiliate_limited_customer(user_id):
                 state.pop("coupon", None)
                 state["discount"] = 0
             partner_percent = _partner_discount_percent(user_id)
@@ -1706,7 +1707,7 @@ def register(app, config):
 
         if state and state.get("step") == "coupon":
 
-            if is_affiliate_referred(user_id):
+            if is_affiliate_limited_customer(user_id):
                 user_states.pop(user_id, None)
                 await message.reply_text(
                     "⛔ برای حساب‌هایی که از طریق لینک همکاری در فروش معرفی شده‌اند، تخفیف یا کد تخفیف اعمال نمی‌شود."
@@ -2355,7 +2356,7 @@ def register(app, config):
             f"🎁 هدیه پس از تأیید پرداخت ({bonus_percent}٪): {format_price(bonus)} تومان\n\n"
             if bonus_percent > 0 else (
                 "🎁 هدیه شارژ: برای این حساب اعمال نمی‌شود.\n\n"
-                if is_affiliate_referred(user_id)
+                if is_affiliate_limited_customer(user_id)
                 else "🎁 هدیه شارژ کیف پول در حال حاضر غیرفعال است.\n\n"
             )
         )
