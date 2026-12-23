@@ -10,6 +10,7 @@ from bot.database import (
 
 
 _monitor_task = None
+_missing_user_404_logged = set()
 CHECK_INTERVAL_SECONDS = 3600
 _BYTES_PER_GB = 1024 ** 3
 TRAFFIC_THRESHOLDS = (5,)
@@ -91,9 +92,19 @@ async def check_low_volume_once(client, config):
         username = subscription.get("username")
         result = await get_subscription_info(username)
         if not result.get("success"):
-            print(f"Hermes monitor could not inspect {username}: {result.get('message')}")
+            error_message = str(result.get("message") or "")
+            if "(404)" in error_message or "User not found" in error_message:
+                if username not in _missing_user_404_logged:
+                    print(
+                        f"Hermes monitor: AliHapp user {username} was not found (404); "
+                        "subscription data was left unchanged."
+                    )
+                    _missing_user_404_logged.add(username)
+            else:
+                print(f"Hermes monitor could not inspect {username}: {error_message}")
             continue
 
+        _missing_user_404_logged.discard(username)
         remaining_percent = result.get("remaining_percent")
         if (config.get("low_volume_notification_enabled", True)
                 and remaining_percent is not None):
