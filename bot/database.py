@@ -713,6 +713,7 @@ def record_invoice_partial_payment(invoice_id, amount, created_by=None, expected
             bonus_percent = (
                 _setting_percent(cur, "wallet_bonus_percent", 10)
                 if _setting_enabled(cur, "wallet_bonus_enabled", True)
+                and not _is_affiliate_referred(cur, invoice["user_id"])
                 else 0
             )
             bonus = topup_amount * bonus_percent // 100
@@ -1969,12 +1970,26 @@ def _setting_percent(cur, key, default):
     return max(0, min(100, value))
 
 
-def get_wallet_bonus_percent():
-    """Effective wallet reward percent; zero when the reward switch is off."""
+def _is_affiliate_referred(cur, user_id):
+    """True when this customer entered through an affiliate link."""
+    exists = cur.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'affiliate_attributions'"
+    ).fetchone()
+    if not exists:
+        return False
+    return bool(cur.execute(
+        "SELECT 1 FROM affiliate_attributions WHERE customer_id = ? LIMIT 1",
+        (int(user_id),)
+    ).fetchone())
+
+
+def get_wallet_bonus_percent(user_id=None):
+    """Wallet rewards are unavailable to customers attributed to an affiliate."""
     conn = get_connection()
     cur = conn.cursor()
     enabled = _setting_enabled(cur, "wallet_bonus_enabled", True)
-    percent = _setting_percent(cur, "wallet_bonus_percent", 10) if enabled else 0
+    affiliate_referred = user_id is not None and _is_affiliate_referred(cur, user_id)
+    percent = _setting_percent(cur, "wallet_bonus_percent", 10) if enabled and not affiliate_referred else 0
     conn.close()
     return percent
 
@@ -2192,6 +2207,11 @@ def credit_order_cashback(order_id, created_by=None):
         ).fetchone()
         if not subscription:
             conn.rollback()
+            return 0
+
+        # Affiliate-attributed customers do not receive wallet cashback.
+        if _is_affiliate_referred(cur, order["user_id"]):
+            conn.commit()
             return 0
 
         if not _setting_enabled(cur, "wallet_bonus_enabled", True):
@@ -2770,6 +2790,7 @@ def mark_invoice_paid(invoice_id, created_by=None, paid_amount=None, expected_re
         bonus_percent = (
             _setting_percent(cur, "wallet_bonus_percent", 10)
             if _setting_enabled(cur, "wallet_bonus_enabled", True)
+            and not _is_affiliate_referred(cur, invoice["user_id"])
             else 0
         )
         bonus = topup_amount * bonus_percent // 100
