@@ -316,7 +316,7 @@ def _affiliate_text(affiliate, stats, link=None):
         f"💸 تسویه‌شده: {format_price(stats['paid'])} تومان\n"
         f"📌 مانده طلب: <b>{format_price(stats['balance'])} تومان</b>\n"
         f"📈 درصد فعلی: {int(affiliate['commission_percent'])}٪\n"
-        f"🔖 وضعیت همکاری: {'فعال' if affiliate['active'] else 'غیرفعال'}"
+        f"🔖 وضعیت استریمر: {'فعال' if affiliate['active'] else 'غیرفعال'}"
     )
     if link and affiliate["active"]:
         text += f"\n\n🔗 لینک اختصاصی:\n<code>{html.escape(link)}</code>"
@@ -335,7 +335,7 @@ def register(app, config):
     async def affiliate_user_panel(client, message):
         affiliate = get_affiliate(message.from_user.id)
         if not affiliate:
-            await message.reply_text("برای حساب شما پنل همکاری در فروش ثبت نشده است.")
+            await message.reply_text("برای حساب شما پنل استریمری ثبت نشده است.")
             return
         me = await client.get_me()
         link = f"https://t.me/{me.username}?start={affiliate['code']}" if affiliate["active"] else None
@@ -348,7 +348,7 @@ def register(app, config):
     async def affiliate_dashboard_button(client, query):
         affiliate = get_affiliate(query.from_user.id)
         if not affiliate:
-            await query.answer("برای حساب شما پنل همکاری ثبت نشده است.", show_alert=True)
+            await query.answer("برای حساب شما پنل استریمری ثبت نشده است.", show_alert=True)
             return
         me = await client.get_me()
         link = f"https://t.me/{me.username}?start={affiliate['code']}" if affiliate["active"] else None
@@ -393,7 +393,7 @@ def register(app, config):
         affiliate_id = int(query.data.rsplit("_", 1)[1])
         affiliate = get_affiliate(affiliate_id)
         if not affiliate:
-            await query.answer("همکار پیدا نشد.", show_alert=True)
+            await query.answer("استریمر پیدا نشد.", show_alert=True)
             return
         me = await client.get_me()
         link = f"https://t.me/{me.username}?start={affiliate['code']}"
@@ -402,7 +402,7 @@ def register(app, config):
             [InlineKeyboardButton("✏️ تغییر درصد پورسانت", callback_data=f"admin_aff_percent_{affiliate_id}")],
             [InlineKeyboardButton("💸 ثبت تسویه", callback_data=f"admin_aff_payout_{affiliate_id}")],
             [InlineKeyboardButton("🔴/🟢 فعال یا غیرفعال", callback_data=f"admin_aff_toggle_{affiliate_id}")],
-            [InlineKeyboardButton("⬅️ فهرست همکاران", callback_data="admin_affiliates")]
+            [InlineKeyboardButton("⬅️ فهرست استریمرها", callback_data="admin_affiliates")]
         ]
         await query.message.edit_text(_affiliate_text(affiliate, stats, link), reply_markup=InlineKeyboardMarkup(rows), parse_mode="html")
         await query.answer()
@@ -428,7 +428,7 @@ def register(app, config):
         _admin_states.pop(query.from_user.id, None)
         affiliate_id = int(query.data.rsplit("_", 1)[1])
         toggle_affiliate(affiliate_id)
-        await query.answer("وضعیت همکار تغییر کرد.")
+        await query.answer("وضعیت استریمر تغییر کرد.")
         affiliate = get_affiliate(affiliate_id)
         me = await client.get_me()
         link = f"https://t.me/{me.username}?start={affiliate['code']}"
@@ -438,7 +438,7 @@ def register(app, config):
                 [InlineKeyboardButton("✏️ تغییر درصد پورسانت", callback_data=f"admin_aff_percent_{affiliate_id}")],
                 [InlineKeyboardButton("💸 ثبت تسویه", callback_data=f"admin_aff_payout_{affiliate_id}")],
                 [InlineKeyboardButton("🔴/🟢 فعال یا غیرفعال", callback_data=f"admin_aff_toggle_{affiliate_id}")],
-                [InlineKeyboardButton("⬅️ فهرست همکاران", callback_data="admin_affiliates")]
+                [InlineKeyboardButton("⬅️ فهرست استریمرها", callback_data="admin_affiliates")]
             ]), parse_mode="html"
         )
 
@@ -468,7 +468,7 @@ def register(app, config):
             return
         if value.casefold() in {"لغو", "cancel"}:
             _admin_states.pop(message.from_user.id, None)
-            await message.reply_text("✅ عملیات همکاری در فروش لغو شد.")
+            await message.reply_text("✅ عملیات ثبت استریمر لغو شد.")
             raise StopPropagation
         step = state.get("step")
         try:
@@ -491,7 +491,7 @@ def register(app, config):
                     raise ValueError("کد لینک فقط می‌تواند حروف انگلیسی، عدد، خط تیره و زیرخط داشته باشد.")
                 state.update({"step": "percent", "link_code": slug})
                 _admin_states[message.from_user.id] = state
-                await message.reply_text("درصد پورسانت این همکار را وارد کنید؛ مثلاً ۳۰")
+                await message.reply_text("درصد پورسانت این استریمر را وارد کنید؛ مثلاً ۳۰")
             elif step == "percent" and "display_name" in state:
                 percent = int(value.replace("٪", ""))
                 code = create_affiliate(
@@ -502,16 +502,16 @@ def register(app, config):
                 me = await client.get_me()
                 link = f"https://t.me/{me.username}?start={code}"
                 await message.reply_text(
-                    f"✅ همکار ثبت شد.\nنام: {html.escape(state['display_name'])}\nدرصد: {percent}٪\nلینک:\n<code>{html.escape(link)}</code>",
+                    f"✅ استریمر ثبت شد.\nنام: {html.escape(state['display_name'])}\nدرصد: {percent}٪\nلینک:\n<code>{html.escape(link)}</code>",
                     parse_mode="html"
                 )
                 try:
                     await client.send_message(
                         state["affiliate_id"],
-                        "🎉 پنل همکاری در فروش شما فعال شد.\n"
+                        "🎉 پنل استریمری و پورسانت شما فعال شد.\n"
                         "از دکمه زیر می‌توانید آمار و لینک اختصاصی خود را ببینید.",
                         reply_markup=InlineKeyboardMarkup([
-                            [InlineKeyboardButton("📊 مشاهده پنل همکاری", callback_data="affiliate_dashboard")]
+                            [InlineKeyboardButton("📊 مشاهده پنل استریمر", callback_data="affiliate_dashboard")]
                         ])
                     )
                 except Exception as notify_error:
