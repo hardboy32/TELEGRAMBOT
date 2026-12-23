@@ -231,7 +231,7 @@ def admin_panel_keyboard():
             ],
             [
                 InlineKeyboardButton(
-                    "🤝 همکاری در فروش",
+                    "🎥 مدیریت استریمرها",
                     callback_data="admin_affiliates"
                 )
             ],
