@@ -602,7 +602,16 @@ def register(app, config):
         await message.reply_text("⛔ دسترسی شما به این ربات مسدود شده است.")
         raise StopPropagation
 
-    @app.on_callback_query(filters.private, group=-90)
+    @app.on_callback_query(
+        filters.create(
+            lambda _, query: bool(
+                query.message
+                and query.message.chat
+                and query.message.chat.type in (enums.ChatType.PRIVATE, enums.ChatType.BOT)
+            )
+        ),
+        group=-90,
+    )
     async def reject_blocked_customer_callbacks(client, query):
         user = getattr(query, "from_user", None)
         if not user or admin(user.id, config) or not is_user_blocked(user.id):
