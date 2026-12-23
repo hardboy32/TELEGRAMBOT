@@ -119,7 +119,7 @@ def record_affiliate_commission(customer_id, order_id):
             SELECT a.affiliate_id, f.commission_percent
             FROM affiliate_attributions a
             JOIN affiliates f ON f.user_id = a.affiliate_id
-            WHERE a.customer_id = ? AND f.active = 1
+            WHERE a.customer_id = ?
         """, (int(customer_id),)).fetchone()
         if not attribution:
             conn.rollback()
