@@ -25,6 +25,7 @@ from bot.remote_storage import store_media_message
 
 
 from bot.referrals import record_successful_purchase
+from bot.affiliate import record_affiliate_commission
 from bot.order_locks import serialize_user_order_action
 
 
@@ -226,6 +227,12 @@ def admin_panel_keyboard():
                 InlineKeyboardButton(
                     "🎁 پاداش‌های دعوت",
                     callback_data="admin_rewards"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "🤝 همکاری در فروش",
+                    callback_data="admin_affiliates"
                 )
             ],
             [
@@ -2690,6 +2697,10 @@ def register(app, config):
                 except Exception as cashback_error:
                     print(f"Card purchase cashback failed for order #{order_id}: {cashback_error}")
                 await record_successful_purchase(client, order["user_id"], order_id)
+                try:
+                    record_affiliate_commission(order["user_id"], order_id)
+                except Exception as affiliate_error:
+                    print(f"Affiliate commission recording failed for card order #{order_id}: {affiliate_error}")
                 cashback_notice = (
                     f"🎁 پاداش خرید به کیف پول شما اضافه شد: {format_price(cashback_amount)} تومان\n"
                     f"💰 موجودی کیف پول: {format_price(get_wallet_balance(order['user_id']))} تومان\n"
