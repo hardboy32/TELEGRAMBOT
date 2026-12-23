@@ -9,7 +9,7 @@ from bot.database import init_db, get_setting, set_setting
 from bot.helpers import save_config
 from bot.user_handlers import register as register_users
 from bot.admin_handlers import register as register_admin, stop_auto_approval_worker
-from bot.affiliate import register as register_affiliates
+from bot.affiliate import register as register_affiliates, init_affiliate_tables
 from bot.store_control import register as register_store_control
 from bot.ali_admin import register as register_ali_admin
 
@@ -312,6 +312,11 @@ async def main():
         )
 
         init_db()
+
+        # Create affiliate tables before any message handlers can receive a
+        # new /start?aff_... link. This is additive and leaves legacy tables
+        # and customer balances untouched.
+        init_affiliate_tables()
 
         # Migrate legacy payment details out of config.json into the private
         # SQLite settings table. Existing DB settings are canonical; env vars
