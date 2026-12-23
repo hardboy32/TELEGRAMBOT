@@ -417,14 +417,14 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
         user_states[user_id] = state
         await query.answer("سرویس پیدا نشد یا غیرفعال شده است.", show_alert=True)
         return
-    discount = int(state.get("discount") or 0)
+    # Recalculate partner eligibility at the moment of payment. Never retain
+    # a discount from an earlier quote after a partner was deactivated.
+    discount = _partner_discount_percent(user_id)
     coupon = state.get("coupon")
-    discount = max(discount, _partner_discount_percent(user_id))
     if coupon:
         coupon_obj = get_coupon(coupon)
         if not coupon_obj:
             coupon = None
-            discount = _partner_discount_percent(user_id)
         else:
             discount = max(discount, int(coupon_obj["percent"]))
     _, final_price = calc(service["price"], discount)
@@ -1641,8 +1641,14 @@ def register(app, config):
                     user_states.pop(user_id, None)
                     return
 
-                discount = state.get("discount", 0)
+                discount = _partner_discount_percent(user_id)
                 coupon = state.get("coupon")
+                if coupon:
+                    coupon_obj = get_coupon(coupon)
+                    if not coupon_obj:
+                        coupon = None
+                    else:
+                        discount = max(discount, int(coupon_obj["percent"]))
 
                 _, final_price = calc(
                     service["price"],
@@ -1936,10 +1942,15 @@ def register(app, config):
             )
             return
 
-        discount = int(state.get("discount", 0) or 0)
-        discount = max(discount, _partner_discount_percent(user_id))
-
+        # The current partner status/rate is authoritative at confirmation.
+        discount = _partner_discount_percent(user_id)
         coupon = state.get("coupon")
+        if coupon:
+            coupon_obj = get_coupon(coupon)
+            if not coupon_obj:
+                coupon = None
+            else:
+                discount = max(discount, int(coupon_obj["percent"]))
 
         _, final_price = calc(
             service["price"],
@@ -2349,7 +2360,8 @@ def register(app, config):
             await query.answer(str(exc), show_alert=True)
             return
         user_states.pop(user_id, None)
-        bonus_percent = _wallet_bonus_percent(user_id)
+        invoice_snapshot = get_invoice(invoice_id) or {}
+        bonus_percent = max(0, min(100, int(invoice_snapshot.get("bonus_percent") or 0)))
         bonus = amount * bonus_percent // 100
         bonus_notice = (
             f"🎁 هدیه پس از تأیید پرداخت ({bonus_percent}٪): {format_price(bonus)} تومان\n\n"
