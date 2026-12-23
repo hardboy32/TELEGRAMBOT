@@ -90,16 +90,6 @@ def main_menu(config, is_admin=False):
             KeyboardButton("📚 آموزش")
         )
 
-    if is_admin:
-
-        buttons.append(
-            KeyboardButton("⚙️ پنل مدیریت")
-        )
-
-        buttons.append(
-            KeyboardButton("⏸ کنترل فروش")
-        )
-
     if config.get(
         "free_test_enabled",
         True
