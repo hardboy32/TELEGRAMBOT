@@ -35,7 +35,6 @@ from bot.database import (
     refund_wallet_order,
     get_wallet_bonus_percent,
     get_partner_discount_percent,
-    is_affiliate_referred,
     is_affiliate_limited_customer,
     save_subscription,
     get_subscription_by_order,
