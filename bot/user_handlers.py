@@ -604,7 +604,7 @@ def register(app, config):
 
     @app.on_callback_query(
         filters.create(
-            lambda _, query: bool(
+            lambda _, __, query: bool(
                 query.message
                 and query.message.chat
                 and query.message.chat.type in (enums.ChatType.PRIVATE, enums.ChatType.BOT)
