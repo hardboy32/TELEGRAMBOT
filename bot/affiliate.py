@@ -41,6 +41,14 @@ def init_affiliate_tables():
             created_at TEXT NOT NULL,
             FOREIGN KEY(affiliate_id) REFERENCES affiliates(user_id)
         );
+        CREATE TABLE IF NOT EXISTS affiliate_order_rates (
+            order_id INTEGER PRIMARY KEY,
+            affiliate_id INTEGER NOT NULL,
+            customer_id INTEGER NOT NULL,
+            commission_percent INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY(affiliate_id) REFERENCES affiliates(user_id)
+        );
         CREATE TABLE IF NOT EXISTS affiliate_payouts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             affiliate_id INTEGER NOT NULL,
@@ -119,12 +127,23 @@ def record_affiliate_commission(customer_id, order_id):
         if not subscription:
             conn.rollback()
             return False
+        # Prefer the rate captured atomically when the order was created.
+        # This makes later admin rate changes affect only future orders, even
+        # when card approval or AliHapp provisioning is delayed.
         attribution = cur.execute("""
-            SELECT a.affiliate_id, f.commission_percent
-            FROM affiliate_attributions a
-            JOIN affiliates f ON f.user_id = a.affiliate_id
-            WHERE a.customer_id = ?
-        """, (int(customer_id),)).fetchone()
+            SELECT affiliate_id, commission_percent
+            FROM affiliate_order_rates
+            WHERE order_id = ? AND customer_id = ?
+        """, (int(order_id), int(customer_id))).fetchone()
+        if not attribution:
+            # Backward compatibility for orders created before rate snapshots
+            # were introduced.
+            attribution = cur.execute("""
+                SELECT a.affiliate_id, f.commission_percent
+                FROM affiliate_attributions a
+                JOIN affiliates f ON f.user_id = a.affiliate_id
+                WHERE a.customer_id = ?
+            """, (int(customer_id),)).fetchone()
         if not attribution:
             conn.rollback()
             return False
