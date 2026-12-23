@@ -9,6 +9,7 @@ from bot.database import init_db, get_setting, set_setting
 from bot.helpers import save_config
 from bot.user_handlers import register as register_users
 from bot.admin_handlers import register as register_admin, stop_auto_approval_worker
+from bot.affiliate import register as register_affiliates
 from bot.store_control import register as register_store_control
 from bot.ali_admin import register as register_ali_admin
 
@@ -399,6 +400,11 @@ async def main():
         )
 
         register_users(
+            app,
+            config
+        )
+
+        register_affiliates(
             app,
             config
         )
