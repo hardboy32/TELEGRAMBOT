@@ -71,6 +71,7 @@ from bot.alihapp import (
 )
 
 from bot.referrals import record_successful_purchase
+from bot.affiliate import get_affiliate_by_code, attribute_customer, record_affiliate_commission
 from bot.qr import subscription_qr_file
 
 def _api_user_data(payload):
@@ -494,6 +495,10 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
             username=username, subscription_url=subscription_url, config_text=None
         )
         await record_successful_purchase(client, user_id, order_id)
+        try:
+            record_affiliate_commission(user_id, order_id)
+        except Exception as affiliate_error:
+            print(f"Affiliate commission recording failed for wallet order #{order_id}: {affiliate_error}")
         wallet_notice = (
             "🎉 ساخت سرویس با پرداخت کیف پول با موفقیت انجام شد.\n\n"
             f"🧾 سفارش: #{order_id}\n"
@@ -675,22 +680,21 @@ def register(app, config):
         user_id = message.from_user.id
 
         referral_by = None
+        affiliate_code = None
 
         if message.command and len(message.command) > 1:
             arg = message.command[1]
-
             if arg.startswith("ref_"):
                 try:
                     ref_id = int(arg.replace("ref_", ""))
-
                     if ref_id != user_id:
                         referral_by = ref_id
-
                 except ValueError:
                     pass
+            elif arg.startswith("aff"):
+                affiliate_code = arg
 
         old_user = get_user(user_id)
-
         if old_user:
             referral_by = old_user.get("referral_by")
 
@@ -700,6 +704,13 @@ def register(app, config):
             message.from_user.first_name,
             referral_by
         )
+
+        # Affiliate attribution is assigned only on a genuinely new bot user.
+        # Existing referral attribution and the legacy 5-invite reward remain untouched.
+        if not old_user and affiliate_code:
+            affiliate = get_affiliate_by_code(affiliate_code)
+            if affiliate:
+                attribute_customer(user_id, affiliate["user_id"])
 
         if not await is_joined(client, user_id):
 
