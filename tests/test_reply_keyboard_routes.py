@@ -89,5 +89,15 @@ class ReplyKeyboardRouteTests(unittest.TestCase):
                 self.assertEqual(missing, [], f"Unrouted buttons in {name}: {missing}")
 
 
+    def test_streamer_reply_button_opens_management_without_intermediate_button(self):
+        source = (ROOT / "bot/admin_handlers.py").read_text(encoding="utf-8")
+        function = _function("bot/admin_handlers.py", "admin_text")
+        segment = ast.get_source_segment(source, function)
+        self.assertIn('if text == "🎥 مدیریت استریمرها":', segment)
+        self.assertIn("await show_admin_affiliates_home(message)", segment)
+        self.assertNotIn("ورود به مدیریت استریمرها", segment)
+
+
+
 if __name__ == "__main__":
     unittest.main()
