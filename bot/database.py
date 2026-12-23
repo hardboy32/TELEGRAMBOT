@@ -793,6 +793,13 @@ def create_order(
     cur = conn.cursor()
     cur.execute("BEGIN IMMEDIATE")
 
+    # Affiliate-referred customers always pay the full current price:
+    # no partner discount, coupon, or other order-level discount.
+    if _is_affiliate_referred(cur, user_id):
+        coupon = None
+        discount_percent = 0
+        final_price = int(original_price)
+
     # Orders can be created independently. An approval-required invoice still
     # owns the customer's balance snapshot, so keep that cross-workflow guard.
     open_invoice = cur.execute("""
@@ -1994,14 +2001,28 @@ def get_wallet_bonus_percent(user_id=None):
     return percent
 
 
-def get_partner_discount_percent(user_id):
-    """Effective partner price discount; historical orders keep their saved price."""
-    if not is_partner(user_id):
-        return 0
+def is_affiliate_referred(user_id):
+    """Whether this user is permanently attributed to an affiliate."""
     conn = get_connection()
     cur = conn.cursor()
+    result = _is_affiliate_referred(cur, user_id)
+    conn.close()
+    return result
+
+
+def get_partner_discount_percent(user_id):
+    """Affiliate-attributed customers never receive partner discounts."""
+    conn = get_connection()
+    cur = conn.cursor()
+    if _is_affiliate_referred(cur, user_id):
+        conn.close()
+        return 0
+    is_active_partner = cur.execute(
+        "SELECT 1 FROM partners WHERE user_id = ? AND active = 1",
+        (int(user_id),)
+    ).fetchone()
     enabled = _setting_enabled(cur, "partner_discount_enabled", True)
-    percent = _setting_percent(cur, "partner_discount_percent", 15) if enabled else 0
+    percent = _setting_percent(cur, "partner_discount_percent", 15) if is_active_partner and enabled else 0
     conn.close()
     return percent
 
@@ -2098,6 +2119,12 @@ def create_wallet_order(user_id, service_id, service_name, order_type, username,
     cur = conn.cursor()
     cur.execute("BEGIN IMMEDIATE")
     try:
+        # Apply the same lifetime affiliate pricing rule to wallet purchases.
+        if _is_affiliate_referred(cur, user_id):
+            coupon = None
+            discount_percent = 0
+            final_price = int(original_price)
+
         pending_order = cur.execute(
             "SELECT id FROM orders WHERE user_id = ? AND status = 'pending' LIMIT 1",
             (user_id,)
