@@ -25,7 +25,7 @@ from bot.remote_storage import store_media_message
 
 
 from bot.referrals import record_successful_purchase
-from bot.affiliate import record_affiliate_commission
+from bot.affiliate import record_affiliate_commission, show_admin_affiliates_home
 from bot.order_locks import serialize_user_order_action
 
 
@@ -1409,12 +1409,7 @@ def register(app, config):
 
         if text == "🎥 مدیریت استریمرها":
             admin_states.pop(user_id, None)
-            await message.reply_text(
-                "🎥 مدیریت استریمرها",
-                reply_markup=InlineKeyboardMarkup([[
-                    InlineKeyboardButton("ورود به مدیریت استریمرها", callback_data="admin_affiliates")
-                ]])
-            )
+            await show_admin_affiliates_home(message)
             raise StopPropagation
 
         if text == "🤝 مدیریت همکاران":
