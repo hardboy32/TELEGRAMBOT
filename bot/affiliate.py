@@ -127,7 +127,7 @@ def record_affiliate_commission(customer_id, order_id):
         sale_amount = max(0, int(order["expected_total"] or order["final_price"] or 0))
         percent = max(0, min(100, int(attribution["commission_percent"] or 0)))
         amount = sale_amount * percent // 100
-        if sale_amount <= 0 or amount <= 0:
+        if sale_amount <= 0:
             conn.rollback()
             return False
         cur.execute("""
