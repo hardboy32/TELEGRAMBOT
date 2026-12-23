@@ -1,4 +1,5 @@
 import html
+from pyrogram.enums import ParseMode
 from datetime import datetime, timedelta, timezone
 
 from pyrogram import filters, StopPropagation
@@ -133,7 +134,7 @@ async def _show_user(client, query, username, *, answer=True):
     await query.message.edit_text(
         text,
         reply_markup=_user_keyboard(username, user.get("status")),
-        parse_mode="html",
+        parse_mode=ParseMode.HTML,
     )
     if answer:
         await query.answer()
@@ -410,7 +411,7 @@ def register(app, config):
                 f"شناسه گروه: <code>{group_id}</code>\n"
                 "منبع بررسی: فهرست ساده گروه‌ها از API رسمی پنل"
             )
-            await query.message.edit_text(text, reply_markup=_home_keyboard(), parse_mode="html")
+            await query.message.edit_text(text, reply_markup=_home_keyboard(), parse_mode=ParseMode.HTML)
             await query.answer()
         except Exception as exc:
             await query.answer(f"خطا: {str(exc)[:180]}", show_alert=True)
@@ -554,7 +555,7 @@ def register(app, config):
                     f"📥 باقی‌مانده: {'نامحدود' if remaining is None else _traffic(remaining)}\n"
                     f"📅 انقضا: {_date(user.get('expire'))}"
                 )
-                await message.reply_text(summary, reply_markup=_user_keyboard(username, user.get("status")), parse_mode="html")
+                await message.reply_text(summary, reply_markup=_user_keyboard(username, user.get("status")), parse_mode=ParseMode.HTML)
             except Exception as exc:
                 await message.reply_text(f"❌ {html.escape(str(exc)[:500])}\nنام کاربری را دوباره بفرستید یا /cancel را بزنید.")
             raise StopPropagation
