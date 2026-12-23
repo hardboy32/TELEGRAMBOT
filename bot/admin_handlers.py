@@ -177,6 +177,10 @@ def admin_reply_menu():
             [KeyboardButton("🎥 مدیریت استریمرها")],
             [KeyboardButton("📚 مدیریت آموزش")],
             [
+                KeyboardButton("💾 پشتیبان‌گیری"),
+                KeyboardButton("♻️ بازگردانی بکاپ")
+            ],
+            [
                 KeyboardButton("🏠 منوی کاربر")
             ]
         ],
