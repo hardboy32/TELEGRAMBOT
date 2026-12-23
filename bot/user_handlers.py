@@ -193,16 +193,16 @@ def _admin_recipient_ids(config):
     return result
 
 
-def _wallet_bonus_percent():
-    return get_wallet_bonus_percent()
+def _wallet_bonus_percent(user_id=None):
+    return get_wallet_bonus_percent(user_id)
 
 
 def _partner_discount_percent(user_id):
     return get_partner_discount_percent(user_id)
 
 
-def _wallet_home_text(balance):
-    bonus_percent = _wallet_bonus_percent()
+def _wallet_home_text(balance, user_id=None):
+    bonus_percent = _wallet_bonus_percent(user_id)
     bonus_text = (
         f"🎁 پاداش شارژ کیف پول و خرید کارت‌به‌کارت: {bonus_percent}٪ پس از تأیید پرداخت/فعال‌سازی موفق به کیف پول اضافه می‌شود. خرید با موجودی کیف پول شامل پاداش نیست."
         if bonus_percent > 0
@@ -1051,7 +1051,7 @@ def register(app, config):
         if text == "💰 کیف پول":
             balance = get_wallet_balance(user_id)
             await message.reply_text(
-                _wallet_home_text(balance),
+                _wallet_home_text(balance, user_id),
                 parse_mode=enums.ParseMode.HTML,
                 reply_markup=_wallet_home_keyboard()
             )
@@ -1467,7 +1467,7 @@ def register(app, config):
                     "مثلاً برای ۴۵۰ هزار تومان عدد ۴۵۰۰۰۰ را بنویسید (نه ۴۵۰):"
                 )
                 return
-            bonus_percent = _wallet_bonus_percent()
+            bonus_percent = _wallet_bonus_percent(user_id)
             bonus = amount * bonus_percent // 100
             user_states[user_id] = {
                 "step": "wallet_amount_confirm",
@@ -2267,7 +2267,7 @@ def register(app, config):
             await query.answer("این گزینه فقط برای صاحب حساب است.", show_alert=True)
             return
         await query.message.edit_text(
-            _wallet_home_text(get_wallet_balance(query.from_user.id)),
+            _wallet_home_text(get_wallet_balance(query.from_user.id), query.from_user.id),
             parse_mode=enums.ParseMode.HTML,
             reply_markup=_wallet_home_keyboard()
         )
