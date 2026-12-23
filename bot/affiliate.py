@@ -364,7 +364,7 @@ def register(app, config):
             await query.answer("فقط مدیر اصلی دسترسی دارد.", show_alert=True)
             return
         _admin_states.pop(query.from_user.id, None)
-        rows = [[InlineKeyboardButton("➕ افزودن استریمر / همکار", callback_data="admin_aff_add")]]
+        rows = [[InlineKeyboardButton("➕ افزودن استریمر", callback_data="admin_aff_add")]]
         for item in list_affiliates():
             status = "🟢" if item["active"] else "🔴"
             rows.append([InlineKeyboardButton(
@@ -372,7 +372,7 @@ def register(app, config):
                 callback_data=f"admin_aff_detail_{item['user_id']}"
             )])
         rows.append([InlineKeyboardButton("⬅️ بازگشت", callback_data="admin_home")])
-        await query.message.edit_text("🤝 <b>مدیریت همکاری در فروش</b>", reply_markup=InlineKeyboardMarkup(rows), parse_mode="html")
+        await query.message.edit_text("🎥 <b>مدیریت استریمرها</b>", reply_markup=InlineKeyboardMarkup(rows), parse_mode="html")
         await query.answer()
 
     @app.on_callback_query(filters.regex(r"^admin_aff_add$"))
@@ -381,7 +381,7 @@ def register(app, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
         _admin_states[query.from_user.id] = {"step": "user_id"}
-        await query.message.reply_text("شناسه عددی تلگرام استریمر را بفرستید.")
+        await query.message.reply_text("شناسه عددی تلگرام استریمر را بفرستید؛ این بخش مخصوص ثبت معرف پورسانتی است.")
         await query.answer()
 
     @app.on_callback_query(filters.regex(r"^admin_aff_detail_\d+$"))
