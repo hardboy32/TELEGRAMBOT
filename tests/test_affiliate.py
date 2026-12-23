@@ -164,10 +164,6 @@ class AffiliateAccountingTests(unittest.TestCase):
             original_price=1000, discount_percent=0, final_price=1000,
         )
         self.assertFalse(record_affiliate_commission(100, first))
-        self.assertTrue(database.set_receipt(first, "commission-receipt-1"))
-        self.assertTrue(database.approve_order(first))
-        database.save_subscription(100, first, "First", "affiliate_user",
-                                   "https://example.invalid/1", None)
         # The first order is created at 30%; changing the rate before the
         # receipt is approved must not rewrite this already-created order.
         self.assertTrue(set_affiliate_percent(900, 20))
@@ -224,7 +220,7 @@ class AffiliateAccountingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "کد لینک قبلاً"):
             create_affiliate(902, "Third streamer", 10, 1, "streamer_other")
         self.assertIsNotNone(get_affiliate_by_code("aff_streamer_other"))
-        self.assertIsNone(get_affiliate_by_code("aff_streamer_test") if 900 == 902 else None)
+        self.assertIsNotNone(get_affiliate_by_code("aff_streamer_test"))
 
 
 if __name__ == "__main__":
