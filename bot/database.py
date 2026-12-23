@@ -307,6 +307,8 @@ def init_db():
         cur.execute("ALTER TABLE invoices ADD COLUMN paid_amount INTEGER NOT NULL DEFAULT 0")
     if "invoice_type" not in invoice_columns:
         cur.execute("ALTER TABLE invoices ADD COLUMN invoice_type TEXT NOT NULL DEFAULT 'payment'")
+    if "bonus_percent" not in invoice_columns:
+        cur.execute("ALTER TABLE invoices ADD COLUMN bonus_percent INTEGER")
 
     # Permanently purge legacy rejected orders so they no longer appear
     # in customer history or admin views after this update.
@@ -2429,13 +2431,19 @@ def create_wallet_topup_invoice(user_id, amount):
         conn.rollback()
         conn.close()
         raise ValueError("یک پرداخت در انتظار بررسی دارید؛ ابتدا همان پرداخت را تکمیل کنید.")
+    bonus_percent = (
+        _setting_percent(cur, "wallet_bonus_percent", 10)
+        if _setting_enabled(cur, "wallet_bonus_enabled", True)
+        and not _is_affiliate_limited_customer(cur, user_id)
+        else 0
+    )
     cur.execute("""
         INSERT INTO invoices
         (user_id, title, description, base_amount, balance_before, total_amount,
-         status, created_at, approval_required, paid_amount, invoice_type)
+         status, created_at, approval_required, paid_amount, invoice_type, bonus_percent)
         VALUES (?, 'شارژ کیف پول', 'شارژ کیف پول به‌همراه هدیه وفاداری', ?, 0, ?,
-                'pending', ?, 1, 0, 'wallet_topup')
-    """, (user_id, amount, amount, now()))
+                'pending', ?, 1, 0, 'wallet_topup', ?)
+    """, (user_id, amount, amount, now(), bonus_percent))
     invoice_id = cur.lastrowid
     conn.commit()
     conn.close()
@@ -2874,12 +2882,17 @@ def mark_invoice_paid(invoice_id, created_by=None, paid_amount=None, expected_re
         return False
     if invoice.get("invoice_type") == "wallet_topup":
         topup_amount = int(invoice.get("base_amount") or amount)
-        bonus_percent = (
-            _setting_percent(cur, "wallet_bonus_percent", 10)
-            if _setting_enabled(cur, "wallet_bonus_enabled", True)
-            and not _is_affiliate_limited_customer(cur, invoice["user_id"])
-            else 0
-        )
+        # Use the rate shown when this invoice was created. Legacy invoices
+        # without a snapshot retain the previous live-setting behavior.
+        bonus_percent = invoice.get("bonus_percent")
+        if bonus_percent is None:
+            bonus_percent = (
+                _setting_percent(cur, "wallet_bonus_percent", 10)
+                if _setting_enabled(cur, "wallet_bonus_enabled", True)
+                and not _is_affiliate_limited_customer(cur, invoice["user_id"])
+                else 0
+            )
+        bonus_percent = max(0, min(100, int(bonus_percent)))
         bonus = topup_amount * bonus_percent // 100
         cur.execute("""
             INSERT OR IGNORE INTO wallet_transactions
