@@ -188,6 +188,20 @@ class AffiliateAccountingTests(unittest.TestCase):
                                    "https://example.invalid/2", None)
         self.assertTrue(record_affiliate_commission(100, second))
 
+        # A wallet renewal also freezes the rate at order creation, not when
+        # the service activation is recorded.
+        database.adjust_wallet_balance(100, 1000, "test wallet funding", 1)
+        wallet_renewal = database.create_wallet_order(
+            user_id=100, service_id=None, service_name="Wallet renewal",
+            order_type="renew", username="affiliate_user",
+            original_price=500, discount_percent=0, final_price=500,
+            volume_gb=10,
+        )
+        self.assertTrue(set_affiliate_percent(900, 5))
+        database.save_subscription(100, wallet_renewal, "Wallet renewal", "affiliate_user",
+                                   "https://example.invalid/wallet-renewal", None)
+        self.assertTrue(record_affiliate_commission(100, wallet_renewal))
+
         toggle_affiliate(900)  # Stop new referrals, but retain existing customers.
         self.assertIsNone(get_affiliate_by_code("aff_streamer_test"))
         self.assertFalse(attribute_customer(101, 900))
@@ -197,15 +211,15 @@ class AffiliateAccountingTests(unittest.TestCase):
         stats = affiliate_summary(900)
         self.assertEqual(stats["referrals"], 1)
         self.assertEqual(stats["buyers"], 1)
-        self.assertEqual(stats["orders_count"], 3)
-        self.assertEqual(stats["sales"], 4500)
-        self.assertEqual(stats["commissions"], 850)  # 300 + 400 + 150
+        self.assertEqual(stats["orders_count"], 4)
+        self.assertEqual(stats["sales"], 5000)
+        self.assertEqual(stats["commissions"], 825)  # 300 + 400 + 50 + 75
 
         payout_id = record_affiliate_payout(900, 250, 1, "partial settlement")
         self.assertGreater(payout_id, 0)
-        self.assertEqual(affiliate_summary(900)["balance"], 600)
+        self.assertEqual(affiliate_summary(900)["balance"], 575)
         with self.assertRaises(ValueError):
-            record_affiliate_payout(900, 601, 1, "too much")
+            record_affiliate_payout(900, 576, 1, "too much")
 
     def test_reusing_an_affiliate_account_updates_its_link_code(self):
         create_affiliate(900, "Renamed streamer", 15, 1, "streamer_new_code")
