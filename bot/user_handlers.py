@@ -2353,7 +2353,11 @@ def register(app, config):
         bonus = amount * bonus_percent // 100
         bonus_notice = (
             f"🎁 هدیه پس از تأیید پرداخت ({bonus_percent}٪): {format_price(bonus)} تومان\n\n"
-            if bonus_percent > 0 else "🎁 هدیه شارژ کیف پول در حال حاضر غیرفعال است.\n\n"
+            if bonus_percent > 0 else (
+                "🎁 هدیه شارژ: برای این حساب اعمال نمی‌شود.\n\n"
+                if is_affiliate_referred(user_id)
+                else "🎁 هدیه شارژ کیف پول در حال حاضر غیرفعال است.\n\n"
+            )
         )
         await query.message.reply_text(
             f"💰 درخواست شارژ کیف پول #{invoice_id} ثبت شد.\n"
