@@ -112,5 +112,32 @@ class RemoteStorageRestoreTests(unittest.IsolatedAsyncioTestCase):
         restore_config.assert_not_awaited()
 
 
+    async def test_healthy_live_database_is_never_replaced_by_newer_backup_upload_time(self):
+        with (
+            patch.object(remote_storage, "_storage_started", True),
+            patch.object(
+                remote_storage,
+                "_get_state_message",
+                new=AsyncMock(side_effect=[
+                    {"message_id": 1, "caption": "Backup time: 2099-01-01 00:00:00"},
+                    None,
+                ]),
+            ),
+            patch.object(remote_storage, "_data_chat_id", return_value=1),
+            patch.object(remote_storage, "_config_chat_id", return_value=2),
+            patch.object(remote_storage, "database_is_usable", return_value=True),
+            patch.object(
+                remote_storage,
+                "_restore_database_from_message",
+                new=AsyncMock(),
+            ) as restore_database,
+        ):
+            restored = await remote_storage.restore_from_remote()
+
+        self.assertTrue(restored)
+        restore_database.assert_not_awaited()
+
+
+
 if __name__ == "__main__":
     unittest.main()
