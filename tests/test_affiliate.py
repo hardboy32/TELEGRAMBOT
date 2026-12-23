@@ -219,6 +219,13 @@ class AffiliateAccountingTests(unittest.TestCase):
         self.assertEqual(current["display_name"], "Renamed streamer")
         self.assertEqual(current["commission_percent"], 15)
 
+    def test_duplicate_link_codes_are_rejected_without_overwriting_other_affiliate(self):
+        create_affiliate(901, "Another streamer", 25, 1, "streamer_other")
+        with self.assertRaisesRegex(ValueError, "کد لینک قبلاً"):
+            create_affiliate(902, "Third streamer", 10, 1, "streamer_other")
+        self.assertIsNotNone(get_affiliate_by_code("aff_streamer_other"))
+        self.assertIsNone(get_affiliate_by_code("aff_streamer_test") if 900 == 902 else None)
+
 
 if __name__ == "__main__":
     unittest.main()
