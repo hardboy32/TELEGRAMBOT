@@ -1420,18 +1420,12 @@ async def restore_from_remote(force_config=False):
         )
 
         local_db_valid = database_is_usable()
+        # A healthy live database is authoritative. Telegram backup message
+        # timestamps describe upload time, not the last SQLite transaction;
+        # comparing them with filesystem mtime can overwrite newer wallet
+        # balances and transactions with an older snapshot. Restore the DB
+        # automatically only when it is missing or fails integrity/schema checks.
         should_restore_db = not local_db_valid
-
-        if local_db_valid and db_message:
-            remote_time = _backup_message_timestamp(db_message)
-            local_time = _mtime(DB_PATH)
-            # Only prefer the remote copy when its timestamp clearly proves
-            # it is newer. Missing/legacy timestamps never overwrite a valid DB.
-            should_restore_db = bool(
-                remote_time is not None
-                and local_time is not None
-                and remote_time > local_time + 30
-            )
 
         if should_restore_db:
             if db_message:
