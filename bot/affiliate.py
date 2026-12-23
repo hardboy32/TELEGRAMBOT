@@ -295,6 +295,20 @@ def register(app, config):
             parse_mode="html"
         )
 
+    @app.on_callback_query(filters.regex(r"^affiliate_dashboard$"))
+    async def affiliate_dashboard_button(client, query):
+        affiliate = get_affiliate(query.from_user.id)
+        if not affiliate or not affiliate["active"]:
+            await query.answer("پنل همکاری فعالی برای شما ثبت نشده است.", show_alert=True)
+            return
+        me = await client.get_me()
+        link = f"https://t.me/{me.username}?start={affiliate['code']}"
+        await query.message.reply_text(
+            _affiliate_text(affiliate, affiliate_summary(affiliate["user_id"]), link),
+            parse_mode="html"
+        )
+        await query.answer()
+
     @app.on_callback_query(filters.regex(r"^admin_affiliates$"))
     async def admin_affiliates_home(client, query):
         if not is_main_admin(query.from_user.id):
@@ -409,6 +423,17 @@ def register(app, config):
                     f"✅ همکار ثبت شد.\nنام: {html.escape(state['display_name'])}\nدرصد: {percent}٪\nلینک:\n<code>{html.escape(link)}</code>",
                     parse_mode="html"
                 )
+                try:
+                    await client.send_message(
+                        state["affiliate_id"],
+                        "🎉 پنل همکاری در فروش شما فعال شد.\n"
+                        "از دکمه زیر می‌توانید آمار و لینک اختصاصی خود را ببینید.",
+                        reply_markup=InlineKeyboardMarkup([
+                            [InlineKeyboardButton("📊 مشاهده پنل همکاری", callback_data="affiliate_dashboard")]
+                        ])
+                    )
+                except Exception as notify_error:
+                    print(f"Affiliate welcome notification failed for {state['affiliate_id']}: {notify_error}")
             elif step == "percent":
                 percent = int(value.replace("٪", ""))
                 set_affiliate_percent(state["affiliate_id"], percent)
