@@ -121,10 +121,12 @@ class AffiliateAccountingTests(unittest.TestCase):
             volume_gb=10,
         )
         wallet = database.get_order(wallet_order)
-        self.assertEqual(wallet["final_price"], 1020)
-        self.assertEqual(wallet["discount_percent"], 15)
-        self.assertEqual(wallet["expected_total"], 1020)
-        self.assertEqual(database.get_wallet_balance(100), 1980)
+        # This customer is streamer-referred but is not a registered partner,
+        # so the usual full-price/no-promotion rule still applies.
+        self.assertEqual(wallet["final_price"], 1200)
+        self.assertEqual(wallet["discount_percent"], 0)
+        self.assertEqual(wallet["expected_total"], 1200)
+        self.assertEqual(database.get_wallet_balance(100), 1800)
 
     def test_streamer_referred_active_partner_keeps_promotions_and_streamer_commission(self):
         database.add_partner(100, created_by=1)
