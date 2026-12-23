@@ -207,7 +207,11 @@ def _wallet_home_text(balance, user_id=None):
     bonus_text = (
         f"🎁 پاداش شارژ کیف پول و خرید کارت‌به‌کارت: {bonus_percent}٪ پس از تأیید پرداخت/فعال‌سازی موفق به کیف پول اضافه می‌شود. خرید با موجودی کیف پول شامل پاداش نیست."
         if bonus_percent > 0
-        else "🎁 پاداش شارژ و بازگشت وجه کیف پول در حال حاضر غیرفعال است."
+        else (
+            "🎁 برای این حساب پاداش شارژ و بازگشت وجه اعمال نمی‌شود."
+            if user_id is not None and is_affiliate_referred(user_id)
+            else "🎁 پاداش شارژ و بازگشت وجه کیف پول در حال حاضر غیرفعال است."
+        )
     )
     return (
         "💰 کیف پول Hermes\n\n"
@@ -692,7 +696,7 @@ def register(app, config):
                         referral_by = ref_id
                 except ValueError:
                     pass
-            elif arg.startswith("aff"):
+            elif arg.startswith("aff_"):
                 affiliate_code = arg
 
         old_user = get_user(user_id)
@@ -1474,11 +1478,16 @@ def register(app, config):
                 "step": "wallet_amount_confirm",
                 "amount": amount,
             }
+            bonus_line = (
+                f"🎁 هدیه احتمالی ({bonus_percent}٪): <b>{format_price(bonus)} تومان</b>"
+                if bonus_percent > 0
+                else "🎁 هدیه شارژ: برای این حساب اعمال نمی‌شود."
+            )
             await message.reply_text(
                 "🔎 <b>تأیید مبلغ شارژ کیف پول</b>\n\n"
                 f"💵 مبلغی که وارد کرده‌اید: <b>{format_price(amount)} تومان</b>\n"
-                f"🎁 هدیه احتمالی ({bonus_percent}٪): <b>{format_price(bonus)} تومان</b>\n"
-                f"💰 مجموع اعتبار پس از تأیید پرداخت: <b>{format_price(amount + bonus)} تومان</b>\n\n"
+                f"{bonus_line}\n"
+                f"💰 مجموع اعتبار پس از تأیید پرداخت: <b>{format_price(amount + bonus)} تومان</b>\n\n
                 "لطفاً مبلغ را با دقت بررسی کنید.\n"
                 "مثلاً ۴۵۰٬۰۰۰ تومان را باید به‌شکل <code>450000</code> وارد کنید؛ "
                 "<code>450</code> یعنی فقط چهارصد و پنجاه تومان.\n\n"
