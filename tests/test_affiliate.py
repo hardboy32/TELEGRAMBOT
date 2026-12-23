@@ -139,14 +139,40 @@ class AffiliateAccountingTests(unittest.TestCase):
         self.assertTrue(database.mark_invoice_paid(topup_id, created_by=1))
         self.assertEqual(database.get_wallet_balance(100), 1250)
 
-        order_id = self._create_approved_subscription(100, 2000)
-        self.assertEqual(database.credit_order_cashback(order_id, created_by=1), 500)
-        self.assertEqual(database.get_wallet_balance(100), 1750)
-        self.assertTrue(record_affiliate_commission(100, order_id))
+        # The normal partner discount is still applied to card-paid orders.
+        card_order = database.create_order(
+            user_id=100, service_id=None, service_name="Partner card purchase",
+            order_type="buy", username="affiliate_partner",
+            original_price=2000, discount_percent=15, final_price=1700,
+        )
+        self.assertEqual(database.get_order(card_order)["final_price"], 1700)
+        self.assertTrue(database.set_receipt(card_order, "partner-card-receipt"))
+        self.assertTrue(database.approve_order(card_order))
+        database.save_subscription(100, card_order, "Partner card purchase",
+                                   "affiliate_partner", "https://example.invalid/partner-card", None)
+        self.assertEqual(database.credit_order_cashback(card_order, created_by=1), 425)
+        self.assertTrue(record_affiliate_commission(100, card_order))
+
+        # Active partners can also use regular coupons on wallet purchases.
+        self.assertTrue(database.create_coupon("PARTNER20", 20, max_uses=1))
+        wallet_order = database.create_wallet_order(
+            user_id=100, service_id=None, service_name="Partner wallet renewal",
+            order_type="renew", username="affiliate_partner",
+            original_price=1000, discount_percent=20, final_price=800,
+            coupon="PARTNER20", volume_gb=10,
+        )
+        saved_wallet_order = database.get_order(wallet_order)
+        self.assertEqual(saved_wallet_order["final_price"], 800)
+        self.assertEqual(saved_wallet_order["coupon"], "PARTNER20")
+        database.save_subscription(100, wallet_order, "Partner wallet renewal",
+                                   "affiliate_partner", "https://example.invalid/partner-wallet", None)
+        self.assertTrue(record_affiliate_commission(100, wallet_order))
+
+        self.assertEqual(database.get_wallet_balance(100), 875)
         stats = affiliate_summary(900)
-        self.assertEqual(stats["orders_count"], 1)
-        self.assertEqual(stats["sales"], 2000)
-        self.assertEqual(stats["commissions"], 600)
+        self.assertEqual(stats["orders_count"], 2)
+        self.assertEqual(stats["sales"], 2500)
+        self.assertEqual(stats["commissions"], 750)
 
 
     def test_affiliate_customer_never_receives_topup_bonus_or_card_cashback(self):
