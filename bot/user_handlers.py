@@ -2329,7 +2329,7 @@ def register(app, config):
             await query.answer(str(exc), show_alert=True)
             return
         user_states.pop(user_id, None)
-        bonus_percent = _wallet_bonus_percent()
+        bonus_percent = _wallet_bonus_percent(user_id)
         bonus = amount * bonus_percent // 100
         bonus_notice = (
             f"🎁 هدیه پس از تأیید پرداخت ({bonus_percent}٪): {format_price(bonus)} تومان\n\n"
