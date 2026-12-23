@@ -54,13 +54,21 @@ class ReplyKeyboardRouteTests(unittest.TestCase):
         labels = _keyboard_labels("bot/keyboards.py", "main_menu")
         routes = _text_routes("bot/user_handlers.py", "user_text")
         routes |= _text_routes("bot/admin_handlers.py", "admin_text")
-        routes.add("⏸ کنترل فروش")  # handled by bot.store_control
         missing = sorted(labels - routes)
         self.assertEqual(missing, [], f"Unrouted customer menu buttons: {missing}")
 
     def test_admin_menu_buttons_have_text_handlers(self):
         labels = _keyboard_labels("bot/admin_handlers.py", "admin_reply_menu")
         routes = _text_routes("bot/admin_handlers.py", "admin_text")
+        # Sales control is intentionally implemented in its own module.
+        store_control = _function("bot/store_control.py", "store_control_message")
+        store_source = ast.get_source_segment(
+            (ROOT / "bot/store_control.py").read_text(encoding="utf-8"),
+            store_control,
+        )
+        self.assertIn('"⏸ کنترل فروش"', store_source)
+        self.assertIn("primary_admin", store_source)
+        routes.add("⏸ کنترل فروش")
         missing = sorted(labels - routes)
         self.assertEqual(missing, [], f"Unrouted admin menu buttons: {missing}")
 
