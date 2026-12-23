@@ -104,7 +104,11 @@ def record_affiliate_commission(customer_id, order_id):
             SELECT user_id, status, expected_total, final_price
             FROM orders WHERE id = ?
         """, (int(order_id),)).fetchone()
-        if not order or int(order["user_id"]) != int(customer_id):
+        if (
+            not order
+            or int(order["user_id"]) != int(customer_id)
+            or str(order["status"] or "").lower() not in ("approved", "completed")
+        ):
             conn.rollback()
             return False
         subscription = cur.execute("""
@@ -273,10 +277,13 @@ def _affiliate_text(affiliate, stats, link=None):
         f"🎁 پورسانت ثبت‌شده: {format_price(stats['commissions'])} تومان\n"
         f"💸 تسویه‌شده: {format_price(stats['paid'])} تومان\n"
         f"📌 مانده طلب: <b>{format_price(stats['balance'])} تومان</b>\n"
-        f"📈 درصد فعلی: {int(affiliate['commission_percent'])}٪"
+        f"📈 درصد فعلی: {int(affiliate['commission_percent'])}٪\n"
+        f"🔖 وضعیت همکاری: {'فعال' if affiliate['active'] else 'غیرفعال'}"
     )
-    if link:
+    if link and affiliate["active"]:
         text += f"\n\n🔗 لینک اختصاصی:\n<code>{html.escape(link)}</code>"
+    elif not affiliate["active"]:
+        text += "\n\n⛔ لینک معرفی غیرفعال است؛ مشتریان قبلی همچنان به حساب شما متصل هستند."
     return text
 
 
@@ -289,11 +296,11 @@ def register(app, config):
     @app.on_message(filters.private & filters.command("affiliate"), group=-10)
     async def affiliate_user_panel(client, message):
         affiliate = get_affiliate(message.from_user.id)
-        if not affiliate or not affiliate["active"]:
-            await message.reply_text("برای حساب شما پنل همکاری در فروش فعالی ثبت نشده است.")
+        if not affiliate:
+            await message.reply_text("برای حساب شما پنل همکاری در فروش ثبت نشده است.")
             return
         me = await client.get_me()
-        link = f"https://t.me/{me.username}?start={affiliate['code']}"
+        link = f"https://t.me/{me.username}?start={affiliate['code']}" if affiliate["active"] else None
         await message.reply_text(
             _affiliate_text(affiliate, affiliate_summary(affiliate["user_id"]), link),
             parse_mode="html"
@@ -302,11 +309,11 @@ def register(app, config):
     @app.on_callback_query(filters.regex(r"^affiliate_dashboard$"))
     async def affiliate_dashboard_button(client, query):
         affiliate = get_affiliate(query.from_user.id)
-        if not affiliate or not affiliate["active"]:
-            await query.answer("پنل همکاری فعالی برای شما ثبت نشده است.", show_alert=True)
+        if not affiliate:
+            await query.answer("برای حساب شما پنل همکاری ثبت نشده است.", show_alert=True)
             return
         me = await client.get_me()
-        link = f"https://t.me/{me.username}?start={affiliate['code']}"
+        link = f"https://t.me/{me.username}?start={affiliate['code']}" if affiliate["active"] else None
         await query.message.reply_text(
             _affiliate_text(affiliate, affiliate_summary(affiliate["user_id"]), link),
             parse_mode="html"
@@ -318,6 +325,7 @@ def register(app, config):
         if not is_main_admin(query.from_user.id):
             await query.answer("فقط مدیر اصلی دسترسی دارد.", show_alert=True)
             return
+        _admin_states.pop(query.from_user.id, None)
         rows = [[InlineKeyboardButton("➕ افزودن استریمر / همکار", callback_data="admin_aff_add")]]
         for item in list_affiliates():
             status = "🟢" if item["active"] else "🔴"
@@ -343,6 +351,7 @@ def register(app, config):
         if not is_main_admin(query.from_user.id):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
+        _admin_states.pop(query.from_user.id, None)
         affiliate_id = int(query.data.rsplit("_", 1)[1])
         affiliate = get_affiliate(affiliate_id)
         if not affiliate:
@@ -378,6 +387,7 @@ def register(app, config):
         if not is_main_admin(query.from_user.id):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
+        _admin_states.pop(query.from_user.id, None)
         affiliate_id = int(query.data.rsplit("_", 1)[1])
         toggle_affiliate(affiliate_id)
         await query.answer("وضعیت همکار تغییر کرد.")
@@ -394,6 +404,15 @@ def register(app, config):
             ]), parse_mode="html"
         )
 
+    @app.on_callback_query(
+        filters.regex(r"^(?!admin_aff_)(?!affiliate_dashboard$).+"),
+        group=-100
+    )
+    async def affiliate_clear_input_on_other_callback(client, query):
+        # A click outside the affiliate workflow cancels its pending text form.
+        if is_main_admin(query.from_user.id):
+            _admin_states.pop(query.from_user.id, None)
+
     @app.on_message(filters.private & filters.text, group=-4)
     async def affiliate_admin_input(client, message):
         if not is_main_admin(message.from_user.id):
@@ -401,7 +420,18 @@ def register(app, config):
         state = _admin_states.get(message.from_user.id)
         if not state:
             return
+        # Do not let a stale affiliate form swallow commands or menu navigation.
+        if message.command:
+            _admin_states.pop(message.from_user.id, None)
+            return
         value = (message.text or "").strip()
+        if value in {"⚙️ پنل مدیریت", "🏠 منوی اصلی", "🏠 منوی کاربر", "⬅️ بازگشت"}:
+            _admin_states.pop(message.from_user.id, None)
+            return
+        if value.casefold() in {"لغو", "cancel"}:
+            _admin_states.pop(message.from_user.id, None)
+            await message.reply_text("✅ عملیات همکاری در فروش لغو شد.")
+            raise StopPropagation
         step = state.get("step")
         try:
             if step == "user_id":
