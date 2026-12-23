@@ -481,7 +481,20 @@ def register(app, config):
             _admin_states.pop(message.from_user.id, None)
             return
         value = (message.text or "").strip()
-        if value in {"⚙️ پنل مدیریت", "🏠 منوی اصلی", "🏠 منوی کاربر", "⬅️ بازگشت"}:
+        navigation_labels = {
+            "⚙️ پنل مدیریت", "🏠 منوی اصلی", "🏠 منوی کاربر", "⬅️ بازگشت",
+            "🧾 سفارش‌های در انتظار", "🧾 پرداخت‌های در انتظار",
+            "📦 مدیریت سرویس‌ها", "🧰 مدیریت اشتراک‌ها", "👮 مدیریت ادمین‌ها",
+            "⏱️ تأیید خودکار رسید", "💰 تنظیمات مالی", "👥 کاربران", "📊 آمار",
+            "🎟️ کد تخفیف", "🎁 پاداش‌های دعوت", "📢 پیام همگانی",
+            "⚙️ تنظیمات دکمه‌ها", "💳 تنظیمات پرداخت", "💰 قیمت هر گیگ",
+            "🤝 مدیریت همکاران", "🎥 مدیریت استریمرها", "⏸ کنترل فروش",
+            "📚 مدیریت آموزش", "💾 پشتیبان‌گیری", "♻️ بازگردانی بکاپ",
+        }
+        normalized_value = " ".join(
+            value.replace("\ufe0e", "").replace("\ufe0f", "").split()
+        )
+        if normalized_value in navigation_labels:
             _admin_states.pop(message.from_user.id, None)
             return
         if value.casefold() in {"لغو", "cancel"}:
