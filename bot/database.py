@@ -713,7 +713,7 @@ def record_invoice_partial_payment(invoice_id, amount, created_by=None, expected
             bonus_percent = (
                 _setting_percent(cur, "wallet_bonus_percent", 10)
                 if _setting_enabled(cur, "wallet_bonus_enabled", True)
-                and not _is_affiliate_referred(cur, invoice["user_id"])
+                and not _is_affiliate_limited_customer(cur, invoice["user_id"])
                 else 0
             )
             bonus = topup_amount * bonus_percent // 100
@@ -829,9 +829,9 @@ def create_order(
     cur = conn.cursor()
     cur.execute("BEGIN IMMEDIATE")
 
-    # Affiliate-referred customers always pay the full current price:
-    # no partner discount, coupon, or other order-level discount.
-    if _is_affiliate_referred(cur, user_id):
+    # Streamer-referred customers are full-price unless they are separately
+    # registered as active partners in the partner-discount program.
+    if _is_affiliate_limited_customer(cur, user_id):
         coupon = None
         discount_percent = 0
         final_price = int(original_price)
@@ -2027,13 +2027,29 @@ def _is_affiliate_referred(cur, user_id):
     ).fetchone())
 
 
+def _is_affiliate_limited_customer(cur, user_id):
+    """Affiliate-referred customers have no promotions unless they are active partners."""
+    if not _is_affiliate_referred(cur, user_id):
+        return False
+    partners_table = cur.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'partners'"
+    ).fetchone()
+    if not partners_table:
+        return True
+    is_active_partner = cur.execute(
+        "SELECT 1 FROM partners WHERE user_id = ? AND active = 1 LIMIT 1",
+        (int(user_id),)
+    ).fetchone()
+    return not bool(is_active_partner)
+
+
 def get_wallet_bonus_percent(user_id=None):
-    """Wallet rewards are unavailable to customers attributed to an affiliate."""
+    """Return wallet reward rate, preserving full benefits for active partners."""
     conn = get_connection()
     cur = conn.cursor()
     enabled = _setting_enabled(cur, "wallet_bonus_enabled", True)
-    affiliate_referred = user_id is not None and _is_affiliate_referred(cur, user_id)
-    percent = _setting_percent(cur, "wallet_bonus_percent", 10) if enabled and not affiliate_referred else 0
+    affiliate_limited = user_id is not None and _is_affiliate_limited_customer(cur, user_id)
+    percent = _setting_percent(cur, "wallet_bonus_percent", 10) if enabled and not affiliate_limited else 0
     conn.close()
     return percent
 
@@ -2047,13 +2063,19 @@ def is_affiliate_referred(user_id):
     return result
 
 
-def get_partner_discount_percent(user_id):
-    """Affiliate-attributed customers never receive partner discounts."""
+def is_affiliate_limited_customer(user_id):
+    """Whether affiliate attribution restricts this user's promotions; active partners are exempt."""
     conn = get_connection()
     cur = conn.cursor()
-    if _is_affiliate_referred(cur, user_id):
-        conn.close()
-        return 0
+    result = _is_affiliate_limited_customer(cur, user_id)
+    conn.close()
+    return result
+
+
+def get_partner_discount_percent(user_id):
+    """Return the normal partner discount, including for partners referred by streamers."""
+    conn = get_connection()
+    cur = conn.cursor()
     is_active_partner = cur.execute(
         "SELECT 1 FROM partners WHERE user_id = ? AND active = 1",
         (int(user_id),)
@@ -2156,8 +2178,8 @@ def create_wallet_order(user_id, service_id, service_name, order_type, username,
     cur = conn.cursor()
     cur.execute("BEGIN IMMEDIATE")
     try:
-        # Apply the same lifetime affiliate pricing rule to wallet purchases.
-        if _is_affiliate_referred(cur, user_id):
+        # Apply streamer restrictions only when the customer is not an active partner.
+        if _is_affiliate_limited_customer(cur, user_id):
             coupon = None
             discount_percent = 0
             final_price = int(original_price)
@@ -2274,8 +2296,8 @@ def credit_order_cashback(order_id, created_by=None):
             conn.rollback()
             return 0
 
-        # Affiliate-attributed customers do not receive wallet cashback.
-        if _is_affiliate_referred(cur, order["user_id"]):
+        # Streamer-referred customers receive no cashback unless registered as partners.
+        if _is_affiliate_limited_customer(cur, order["user_id"]):
             conn.commit()
             return 0
 
@@ -2855,7 +2877,7 @@ def mark_invoice_paid(invoice_id, created_by=None, paid_amount=None, expected_re
         bonus_percent = (
             _setting_percent(cur, "wallet_bonus_percent", 10)
             if _setting_enabled(cur, "wallet_bonus_enabled", True)
-            and not _is_affiliate_referred(cur, invoice["user_id"])
+            and not _is_affiliate_limited_customer(cur, invoice["user_id"])
             else 0
         )
         bonus = topup_amount * bonus_percent // 100
