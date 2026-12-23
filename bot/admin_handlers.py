@@ -1082,7 +1082,7 @@ def register(app, config):
                     invoice = get_invoice(invoice_id) or {}
                     if invoice.get("invoice_type") == "wallet_topup":
                         topup_amount = int(invoice.get("base_amount") or result["paid_amount"])
-                        bonus_percent = get_wallet_bonus_percent()
+                        bonus_percent = get_wallet_bonus_percent(result['user_id'])
                         bonus = topup_amount * bonus_percent // 100
                         customer_message = (
                             f"✅ شارژ کیف پول شما تکمیل شد.\n"
@@ -1584,7 +1584,7 @@ def register(app, config):
                 invoice = get_invoice(invoice_id) or {}
                 if invoice.get("invoice_type") == "wallet_topup":
                     topup_amount = int(invoice.get("base_amount") or result["paid_amount"])
-                    bonus_percent = get_wallet_bonus_percent()
+                    bonus_percent = get_wallet_bonus_percent(invoice['user_id'])
                     bonus = topup_amount * bonus_percent // 100
                     customer_message = (
                         f"✅ شارژ کیف پول شما تکمیل شد.\n"
