@@ -1084,10 +1084,14 @@ def register(app, config):
                         topup_amount = int(invoice.get("base_amount") or result["paid_amount"])
                         bonus_percent = get_wallet_bonus_percent(result['user_id'])
                         bonus = topup_amount * bonus_percent // 100
+                        bonus_line = (
+                            f"🎁 هدیه {bonus_percent}٪: {format_price(bonus)} تومان"
+                            if bonus_percent > 0 else "🎁 هدیه شارژ: برای این حساب اعمال نمی‌شود."
+                        )
                         customer_message = (
                             f"✅ شارژ کیف پول شما تکمیل شد.\n"
                             f"💵 مبلغ شارژ: {format_price(topup_amount)} تومان\n"
-                            f"🎁 هدیه {bonus_percent}٪: {format_price(bonus)} تومان\n"
+                            f"{bonus_line}\n"
                             f"💰 موجودی جدید: {format_price(get_wallet_balance(result['user_id']))} تومان"
                         )
                         await message.reply_text(f"✅ شارژ کیف پول فاکتور #{invoice_id} تکمیل شد.")
@@ -1586,10 +1590,14 @@ def register(app, config):
                     topup_amount = int(invoice.get("base_amount") or result["paid_amount"])
                     bonus_percent = get_wallet_bonus_percent(invoice['user_id'])
                     bonus = topup_amount * bonus_percent // 100
+                    bonus_line = (
+                        f"🎁 هدیه {bonus_percent}٪: {format_price(bonus)} تومان"
+                        if bonus_percent > 0 else "🎁 هدیه شارژ: برای این حساب اعمال نمی‌شود."
+                    )
                     customer_message = (
                         f"✅ شارژ کیف پول شما تکمیل شد.\n"
                         f"💵 مبلغ شارژ: {format_price(topup_amount)} تومان\n"
-                        f"🎁 هدیه {bonus_percent}٪: {format_price(bonus)} تومان\n"
+                        f"{bonus_line}\n"
                         f"💰 موجودی جدید: {format_price(get_wallet_balance(result['user_id']))} تومان"
                     )
                     await message.reply_text(f"✅ شارژ کیف پول فاکتور #{invoice_id} تکمیل شد.")
@@ -3507,10 +3515,14 @@ def register(app, config):
             amount = int(invoice.get("base_amount") or 0)
             percent = get_wallet_bonus_percent(invoice['user_id'])
             bonus = amount * percent // 100
+            bonus_line = (
+                f"🎁 هدیه {percent}٪: {format_price(bonus)} تومان"
+                if percent > 0 else "🎁 هدیه شارژ: برای این حساب اعمال نمی‌شود."
+            )
             message_text = (
                 f"✅ شارژ کیف پول شما تأیید شد.\n"
                 f"💵 مبلغ شارژ: {format_price(amount)} تومان\n"
-                f"🎁 هدیه {percent}٪: {format_price(bonus)} تومان\n"
+                f"{bonus_line}\n"
                 f"💰 موجودی جدید: {format_price(get_wallet_balance(invoice['user_id']))} تومان"
             )
         else:
