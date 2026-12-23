@@ -197,6 +197,7 @@ def create_affiliate(user_id, display_name, percent, created_by, link_code):
             VALUES (?, ?, ?, ?, 1, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
                 display_name=excluded.display_name,
+                code=excluded.code,
                 commission_percent=excluded.commission_percent,
                 active=1
         """, (user_id, display_name, code, percent, now(), int(created_by)))
