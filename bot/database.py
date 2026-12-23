@@ -784,13 +784,15 @@ def _snapshot_affiliate_order_rate(cur, user_id, order_id):
     sqlite_master check keeps older unit tests and pre-affiliate installations
     compatible if an order is created before those tables exist.
     """
-    attribution_table = cur.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'affiliate_attributions'"
-    ).fetchone()
-    rates_table = cur.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'affiliate_order_rates'"
-    ).fetchone()
-    if not attribution_table or not rates_table:
+    existing_tables = {
+        row["name"] for row in cur.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name IN ('affiliate_attributions', 'affiliate_order_rates', 'affiliates')"
+        ).fetchall()
+    }
+    if not {
+        "affiliate_attributions", "affiliate_order_rates", "affiliates"
+    }.issubset(existing_tables):
         return False
     row = cur.execute("""
         SELECT a.affiliate_id, f.commission_percent
