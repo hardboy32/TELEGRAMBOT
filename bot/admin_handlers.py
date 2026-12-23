@@ -3505,7 +3505,7 @@ def register(app, config):
             return
         if invoice.get("invoice_type") == "wallet_topup":
             amount = int(invoice.get("base_amount") or 0)
-            percent = get_wallet_bonus_percent()
+            percent = get_wallet_bonus_percent(invoice['user_id'])
             bonus = amount * percent // 100
             message_text = (
                 f"✅ شارژ کیف پول شما تأیید شد.\n"
