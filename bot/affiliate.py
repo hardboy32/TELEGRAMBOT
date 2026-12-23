@@ -282,7 +282,7 @@ def register(app, config):
     def is_main_admin(user_id):
         return primary_admin(user_id, config)
 
-    @app.on_message(filters.private & filters.command("affiliate"))
+    @app.on_message(filters.private & filters.command("affiliate"), group=-10)
     async def affiliate_user_panel(client, message):
         affiliate = get_affiliate(message.from_user.id)
         if not affiliate or not affiliate["active"]:
@@ -424,4 +424,5 @@ def register(app, config):
                 )
         except (ValueError, TypeError) as exc:
             await message.reply_text(f"❌ {exc}\nدوباره مقدار معتبر را بفرستید.")
+        raise StopPropagation
 
