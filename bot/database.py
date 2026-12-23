@@ -777,6 +777,40 @@ def _rebalance_pending_order_balances(cur, user_id):
         remaining -= allocated
 
 
+def _snapshot_affiliate_order_rate(cur, user_id, order_id):
+    """Freeze the affiliate and commission rate at order creation time.
+
+    The affiliate tables are initialized during handler registration. The
+    sqlite_master check keeps older unit tests and pre-affiliate installations
+    compatible if an order is created before those tables exist.
+    """
+    attribution_table = cur.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'affiliate_attributions'"
+    ).fetchone()
+    rates_table = cur.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'affiliate_order_rates'"
+    ).fetchone()
+    if not attribution_table or not rates_table:
+        return False
+    row = cur.execute("""
+        SELECT a.affiliate_id, f.commission_percent
+        FROM affiliate_attributions a
+        JOIN affiliates f ON f.user_id = a.affiliate_id
+        WHERE a.customer_id = ?
+    """, (int(user_id),)).fetchone()
+    if not row:
+        return False
+    cur.execute("""
+        INSERT OR IGNORE INTO affiliate_order_rates
+        (order_id, affiliate_id, customer_id, commission_percent, created_at)
+        VALUES (?, ?, ?, ?, ?)
+    """, (
+        int(order_id), int(row["affiliate_id"]), int(user_id),
+        int(row["commission_percent"]), now()
+    ))
+    return cur.rowcount == 1
+
+
 def create_order(
     user_id,
     service_id,
@@ -857,6 +891,7 @@ def create_order(
         int(volume_gb or 0), now(), balance, expected_total
     ))
     order_id = cur.lastrowid
+    _snapshot_affiliate_order_rate(cur, user_id, order_id)
     conn.commit()
     conn.close()
     return order_id
@@ -2179,6 +2214,7 @@ def create_wallet_order(user_id, service_id, service_name, order_type, username,
               original_price, discount_percent, final_price, coupon, int(volume_gb or 0),
               now(), now(), balance_before, due))
         order_id = cur.lastrowid
+        _snapshot_affiliate_order_rate(cur, user_id, order_id)
 
         if due:
             cur.execute("""
