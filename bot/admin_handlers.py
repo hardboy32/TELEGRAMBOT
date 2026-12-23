@@ -175,6 +175,7 @@ def admin_reply_menu():
             ],
             [KeyboardButton("🤝 مدیریت همکاران")],
             [KeyboardButton("🎥 مدیریت استریمرها")],
+            [KeyboardButton("⏸ کنترل فروش")],
             [KeyboardButton("📚 مدیریت آموزش")],
             [
                 KeyboardButton("💾 پشتیبان‌گیری"),
@@ -1194,7 +1195,7 @@ def register(app, config):
                 "🏠 منوی کاربر",
                 reply_markup=main_menu(
                     config,
-                    is_admin=True
+                    is_admin=False
                 )
             )
 
