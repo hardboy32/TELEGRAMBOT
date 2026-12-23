@@ -1,5 +1,6 @@
 import html
 import re
+import sqlite3
 
 from pyrogram import filters, StopPropagation
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
@@ -63,6 +64,21 @@ def init_affiliate_tables():
         CREATE INDEX IF NOT EXISTS idx_affiliate_payouts_owner
             ON affiliate_payouts(affiliate_id, created_at);
     """)
+    # Backfill snapshots for orders that were already open when this feature
+    # version starts. Their best available rate is the affiliate's current rate;
+    # all orders created from now on are snapshotted in the order transaction.
+    conn.execute("""
+        INSERT OR IGNORE INTO affiliate_order_rates
+        (order_id, affiliate_id, customer_id, commission_percent, created_at)
+        SELECT o.id, a.affiliate_id, o.user_id, f.commission_percent,
+               COALESCE(NULLIF(o.created_at, ''), ?)
+        FROM orders o
+        JOIN affiliate_attributions a ON a.customer_id = o.user_id
+        JOIN affiliates f ON f.user_id = a.affiliate_id
+        LEFT JOIN affiliate_commissions c ON c.order_id = o.id
+        WHERE c.order_id IS NULL
+          AND LOWER(COALESCE(o.status, '')) IN ('pending', 'approved', 'completed')
+    """, (now(),))
     conn.commit()
     conn.close()
 
@@ -225,6 +241,9 @@ def create_affiliate(user_id, display_name, percent, created_by, link_code):
                 active=1
         """, (user_id, display_name, code, percent, now(), int(created_by)))
         conn.commit()
+    except sqlite3.IntegrityError as exc:
+        conn.rollback()
+        raise ValueError("این کد لینک قبلاً برای همکار دیگری ثبت شده است؛ یک کد متفاوت انتخاب کنید.") from exc
     except Exception:
         conn.rollback()
         raise
