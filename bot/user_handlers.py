@@ -35,6 +35,7 @@ from bot.database import (
     refund_wallet_order,
     get_wallet_bonus_percent,
     get_partner_discount_percent,
+    is_affiliate_referred,
     save_subscription,
     get_subscription_by_order,
     claim_free_test, complete_free_test, release_free_test_claim,
@@ -872,7 +873,7 @@ def register(app, config):
                 "discount": _partner_discount_percent(user_id)
             }
 
-            if prev.get("coupon"):
+            if prev.get("coupon") and not is_affiliate_referred(user_id):
                 user_states[user_id]["coupon"] = prev["coupon"]
                 user_states[user_id]["discount"] = prev.get(
                     "discount",
@@ -1506,6 +1507,9 @@ def register(app, config):
                 return
             total = volume_gb * unit_price
             service = {"id": None, "name": f"حجم دلخواه {volume_gb}GB", "volume_gb": volume_gb, "price": total}
+            if is_affiliate_referred(user_id):
+                state.pop("coupon", None)
+                state["discount"] = 0
             partner_percent = _partner_discount_percent(user_id)
             if partner_percent:
                 state["discount"] = max(int(state.get("discount", 0) or 0), partner_percent)
@@ -1692,6 +1696,13 @@ def register(app, config):
             return
 
         if state and state.get("step") == "coupon":
+
+            if is_affiliate_referred(user_id):
+                user_states.pop(user_id, None)
+                await message.reply_text(
+                    "⛔ برای حساب‌هایی که از طریق لینک همکاری در فروش معرفی شده‌اند، تخفیف یا کد تخفیف اعمال نمی‌شود."
+                )
+                return
 
             code = text.upper()
 
