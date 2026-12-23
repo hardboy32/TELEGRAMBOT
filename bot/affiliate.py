@@ -177,16 +177,19 @@ def get_affiliate(affiliate_id):
     return dict(row) if row else None
 
 
-def create_affiliate(user_id, display_name, percent, created_by):
+def create_affiliate(user_id, display_name, percent, created_by, link_code):
     user_id = int(user_id)
     display_name = str(display_name or "").strip()
     percent = int(percent)
+    slug = str(link_code or "").strip().lower().replace(" ", "_")
     if user_id <= 0 or not display_name or len(display_name) > 60:
         raise ValueError("شناسه یا نام همکار معتبر نیست.")
+    if not re.fullmatch(r"[a-z0-9_-]{1,48}", slug):
+        raise ValueError("کد لینک باید انگلیسی و شامل حروف، عدد، خط تیره یا زیرخط باشد.")
     if not 0 <= percent <= 100:
         raise ValueError("درصد باید بین صفر تا ۱۰۰ باشد.")
-    # Stable opaque code: changing the visible title never breaks an existing link.
-    code = f"aff{user_id:x}"
+    # The visible Persian title and URL-safe custom slug are stored separately.
+    code = f"aff_{slug}"
     conn = get_connection()
     try:
         conn.execute("""
@@ -410,12 +413,22 @@ def register(app, config):
             elif step == "display_name":
                 if not value or len(value) > 60:
                     raise ValueError("نام باید بین ۱ تا ۶۰ نویسه باشد.")
-                state.update({"step": "percent", "display_name": value})
+                state.update({"step": "link_code", "display_name": value})
+                _admin_states[message.from_user.id] = state
+                await message.reply_text("شناسه انگلیسی لینک را انتخاب کنید؛ مثلاً streamer1 یا telegram_streamer1")
+            elif step == "link_code":
+                slug = value.lower().replace(" ", "_")
+                if not re.fullmatch(r"[a-z0-9_-]{1,48}", slug):
+                    raise ValueError("کد لینک فقط می‌تواند حروف انگلیسی، عدد، خط تیره و زیرخط داشته باشد.")
+                state.update({"step": "percent", "link_code": slug})
                 _admin_states[message.from_user.id] = state
                 await message.reply_text("درصد پورسانت این همکار را وارد کنید؛ مثلاً ۳۰")
             elif step == "percent" and "display_name" in state:
                 percent = int(value.replace("٪", ""))
-                code = create_affiliate(state["affiliate_id"], state["display_name"], percent, message.from_user.id)
+                code = create_affiliate(
+                    state["affiliate_id"], state["display_name"], percent,
+                    message.from_user.id, state["link_code"]
+                )
                 _admin_states.pop(message.from_user.id, None)
                 me = await client.get_me()
                 link = f"https://t.me/{me.username}?start={code}"
