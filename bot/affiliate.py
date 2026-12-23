@@ -326,6 +326,23 @@ def _affiliate_text(affiliate, stats, link=None):
     return text
 
 
+async def show_admin_affiliates_home(message):
+    """Open the streamer management list directly from the admin reply menu."""
+    rows = [[InlineKeyboardButton("➕ افزودن استریمر", callback_data="admin_aff_add")]]
+    for item in list_affiliates():
+        status = "🟢" if item["active"] else "🔴"
+        rows.append([InlineKeyboardButton(
+            f"{status} {item['display_name']} | {item['commission_percent']}٪",
+            callback_data=f"admin_aff_detail_{item['user_id']}"
+        )])
+    rows.append([InlineKeyboardButton("⬅️ بازگشت", callback_data="admin_home")])
+    await message.reply_text(
+        "🎥 <b>مدیریت استریمرها</b>",
+        reply_markup=InlineKeyboardMarkup(rows),
+        parse_mode=ParseMode.HTML,
+    )
+
+
 def register(app, config):
     init_affiliate_tables()
 
