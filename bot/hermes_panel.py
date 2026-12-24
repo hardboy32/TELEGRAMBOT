@@ -1,6 +1,6 @@
 """HermesPanel / سرویس پنل API client for Hermes VPN.
 
-The API key is read only from HERMES_PANEL_API_KEY. Never put it in config.json
+The API key is read only from ALIHAPP_API_KEY. Never put it in config.json
 or commit it to the repository.
 """
 import asyncio
@@ -105,24 +105,22 @@ def extract_subscription_url(payload):
 
 
 class HermesPanelClient:
-    def __init__(self, base_url=None, api_key=None, timeout=20, group_name=None):
-        self.base_url = (base_url or os.getenv("HERMES_PANEL_API_URL", "")).strip().rstrip("/")
-        self.api_key = api_key or os.getenv("HERMES_PANEL_API_KEY", "").strip()
-        self.group_name = (
-            str(group_name).strip() if group_name is not None
-            else os.getenv("HERMES_PANEL_GROUP_NAME", "").strip()
-        )
+    def __init__(self, base_url=None, api_key=None, timeout=20):
+        self.base_url = (
+            base_url or os.getenv("ALIHAPP_API_URL", "https://fast.alihapp.com:8000/api")
+        ).strip().rstrip("/")
+        self.api_key = api_key or os.getenv("ALIHAPP_API_KEY", "").strip()
         self.timeout = aiohttp.ClientTimeout(total=timeout)
 
     @property
     def configured(self):
-        return bool(self.api_key and self.base_url)
+        return bool(self.api_key)
 
     async def request(self, method, path, *, payload=None):
         if not self.base_url:
-            raise HermesPanelError("نشانی اتصال پنل هرمس در HERMES_PANEL_API_URL تنظیم نشده است.")
+            raise HermesPanelError("نشانی اتصال سرویس تنظیم نشده است.")
         if not self.api_key:
-            raise HermesPanelError("کلید اتصال پنل هرمس در HERMES_PANEL_API_KEY تنظیم نشده است.")
+            raise HermesPanelError("کلید اتصال سرویس تنظیم نشده است.")
 
         url = f"{self.base_url}/{path.lstrip('/')}"
         headers = {"X-Api-Key": self.api_key, "Accept": "application/json"}
@@ -162,10 +160,6 @@ class HermesPanelClient:
         # Use only the documented simple-groups endpoint. The HermesPanel API
         # documentation does not expose /group/{id}, and the optional
         # ?all=true parameter can trigger an unnecessary groups.read denial.
-        if not self.group_name:
-            raise HermesPanelError(
-                "نام گروه دسترسی در HERMES_PANEL_GROUP_NAME تنظیم نشده است."
-            )
         response = await self.request("GET", "/groups/simple")
         if isinstance(response, dict):
             groups = response.get(
@@ -182,11 +176,11 @@ class HermesPanelClient:
         matches = [
             group for group in groups
             if isinstance(group, dict)
-            and str(group.get("name", "")).strip().casefold() == self.group_name.casefold()
+            and str(group.get("name", "")).strip().casefold() == "alihapp"
         ]
         if len(matches) != 1:
             raise HermesPanelError(
-                "گروه دسترسی هرمس در پنل پیدا نشد یا نام آن تکراری است؛ ساخت اشتراک متوقف شد."
+                "گروه دسترسی پیش‌فرض در پنل پیدا نشد یا نام آن تکراری است؛ ساخت اشتراک متوقف شد."
             )
         group_id = matches[0].get("id")
         try:
@@ -194,7 +188,7 @@ class HermesPanelClient:
         except (TypeError, ValueError):
             group_id = 0
         if group_id <= 0:
-            raise HermesPanelError("شناسه گروه دسترسی هرمس معتبر نیست.")
+            raise HermesPanelError("شناسه گروه دسترسی پیش‌فرض معتبر نیست.")
         return group_id
 
     async def get_user(self, username):
