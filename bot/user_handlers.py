@@ -581,7 +581,7 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
                     + f"🧾 سفارش: #{order_id}\n"
                     + f"👤 کاربر: <code>{user_id}</code>\n"
                     + f"🔑 نام کاربری: <code>{html.escape(str((order or {}).get('username') or ''))}</code>\n"
-                    + f"جزئیات داخلی: <code>{html.escape(str(exc)[:900])}</code>",
+                    + "جزئیات فنی در گزارش سرور ثبت شد.",
                     parse_mode=enums.ParseMode.HTML
                 )
             except Exception as notify_error:
