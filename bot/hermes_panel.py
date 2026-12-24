@@ -136,10 +136,9 @@ class HermesPanelClient:
                 ) as response:
                     raw = await response.text()
                     if response.status >= 400:
-                        # Do not include request headers or the API key in errors.
-                        detail = raw[:700] if raw else response.reason
+                        # Never forward raw upstream error bodies or host details.
                         raise HermesPanelError(
-                            f"خطای سرویس پنل هرمس ({response.status}): {detail}"
+                            f"عملیات سرویس هرمس ناموفق بود ({response.status})."
                         )
                     if not raw:
                         return {}
@@ -148,7 +147,9 @@ class HermesPanelClient:
                     except Exception:
                         return {"raw": raw}
         except aiohttp.ClientError as exc:
-            raise HermesPanelError(f"ارتباط با سرویس پنل هرمس برقرار نشد: {exc}") from exc
+            raise HermesPanelError(
+                "ارتباط با سرویس هرمس برقرار نشد؛ کمی بعد دوباره تلاش کنید."
+            ) from exc
 
     async def admin_info(self):
         return await self.request("GET", "/admin")

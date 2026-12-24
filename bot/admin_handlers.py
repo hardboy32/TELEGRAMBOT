@@ -2810,14 +2810,14 @@ def register(app, config):
                     if refunded:
                         await query.message.reply_text(
                             f"❌ فعال‌سازی سفارش #{order_id} انجام نشد؛ مبلغ به کیف پول مشتری برگشت داده شد.\n"
-                            f"جزئیات داخلی: <code>{html.escape(str(exc)[:900])}</code>",
+                            "جزئیات فنی در گزارش سرور ثبت شد.",
                             parse_mode=enums.ParseMode.HTML,
                         )
                     else:
                         await query.message.reply_text(
                             f"⚠️ نتیجه فعال‌سازی سفارش #{order_id} هنوز قطعی نیست. "
                             "تا بررسی نهایی، سفارش را دوباره اجرا نکنید.\n"
-                            f"جزئیات داخلی: <code>{html.escape(str(exc)[:900])}</code>",
+                            "جزئیات فنی در گزارش سرور ثبت شد.",
                             parse_mode=enums.ParseMode.HTML,
                         )
                 except Exception as notify_error:

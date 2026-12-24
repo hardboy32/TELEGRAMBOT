@@ -238,7 +238,7 @@ def register(app, config):
         try:
             await _show_user(client, query, _safe_username(sub.get("username")))
         except Exception as exc:
-            await query.answer(f"دریافت اطلاعات ناموفق بود: {str(exc)[:160]}", show_alert=True)
+            await query.answer("دریافت اطلاعات اشتراک ناموفق بود؛ گزارش فنی در سرور ثبت شد.", show_alert=True)
 
     @app.on_callback_query(filters.regex(r"^panel_admin_bulk_start$"))
     async def panel_admin_bulk_start(client, query):
@@ -272,7 +272,7 @@ def register(app, config):
                 clear_subscription_alerts_by_username(username)
                 succeeded.append(username)
             except Exception as exc:
-                failed.append(f"{username}: {str(exc)[:100]}")
+                failed.append(f"{username}: خطای سرویس")
         states.pop(query.from_user.id, None)
         report = [
             "📋 نتیجه افزایش حجم گروهی",
@@ -326,7 +326,7 @@ def register(app, config):
                 text += f"\n📚 کل رکورد اعلام‌شده توسط API: {payload['total']}"
             await query.message.edit_text(text, reply_markup=_home_keyboard())
         except Exception as exc:
-            await query.message.edit_text(f"❌ دریافت آمار ناموفق بود:\n{html.escape(str(exc)[:700])}", reply_markup=_home_keyboard())
+            await query.message.edit_text("❌ دریافت آمار ناموفق بود؛ گزارش فنی در سرور ثبت شد.", reply_markup=_home_keyboard())
 
     @app.on_callback_query(filters.regex(r"^panel_admin_diagnostics$"))
     async def panel_admin_diagnostics(client, query):
@@ -368,7 +368,7 @@ def register(app, config):
             results.append("✅ اعتبارسنجی کلید: موفق")
         except Exception as exc:
             results.append("❌ بررسی کلید: " + status_label(exc))
-            print(f"Hermes panel diagnostics /admin failed: {exc}")
+            print("Hermes panel diagnostics /admin failed")
 
         try:
             users_payload = await api.users()
@@ -380,7 +380,7 @@ def register(app, config):
             results.append(f"✅ دسترسی خواندن کاربران: موفق ({count})")
         except Exception as exc:
             results.append("❌ دسترسی خواندن کاربران: " + status_label(exc))
-            print(f"Hermes panel diagnostics /users failed: {exc}")
+            print("Hermes panel diagnostics /users failed")
 
         try:
             group_id = await api.get_default_group_id()
@@ -388,7 +388,7 @@ def register(app, config):
             results.append(f"✅ گروه دسترسی پنل هرمس: پیدا شد (شناسه {group_id})")
         except Exception as exc:
             results.append("❌ گروه دسترسی پنل هرمس: " + status_label(exc))
-            print(f"Hermes panel diagnostics groups failed: {exc}")
+            print("Hermes panel diagnostics groups failed")
 
         if auth_ok:
             results.append("")
@@ -561,7 +561,7 @@ def register(app, config):
                 )
                 await message.reply_text(summary, reply_markup=_user_keyboard(username, user.get("status")), parse_mode=ParseMode.HTML)
             except Exception as exc:
-                await message.reply_text(f"❌ {html.escape(str(exc)[:500])}\nنام کاربری را دوباره بفرستید یا /cancel را بزنید.")
+                await message.reply_text("❌ دریافت اطلاعات اشتراک ناموفق بود؛ نام کاربری را بررسی کنید یا کمی بعد دوباره تلاش کنید.")
             raise StopPropagation
 
         try:
@@ -605,5 +605,5 @@ def register(app, config):
         except (ValueError, TypeError):
             await message.reply_text("❌ فقط یک عدد صحیح مثبت بفرستید.")
         except Exception as exc:
-            await message.reply_text(f"❌ تغییر انجام نشد: {html.escape(str(exc)[:500])}")
+            await message.reply_text("❌ تغییر در سرویس انجام نشد؛ گزارش فنی در سرور ثبت شد.")
         raise StopPropagation
