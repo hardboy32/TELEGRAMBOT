@@ -316,7 +316,7 @@ class HandlerPrecedenceTests(unittest.TestCase):
 
     def test_switching_between_admin_panels_clears_the_other_persistent_state(self):
         admin_home = _function("bot/admin_handlers.py", "admin_home")
-        ali_home = _function("bot/panel_admin.py", "panel_admin_home")
+        panel_home = _function("bot/panel_admin.py", "panel_admin_home")
 
         self.assertTrue(
             any(
@@ -335,7 +335,7 @@ class HandlerPrecedenceTests(unittest.TestCase):
                 and node.func.attr == "pop"
                 and isinstance(node.func.value, ast.Name)
                 and node.func.value.id == "_admin_states"
-                for node in ast.walk(ali_home)
+                for node in ast.walk(panel_home)
             )
         )
 

@@ -356,6 +356,10 @@ def register(app, config):
                 return "کلید معتبر است، اما این دسترسی مجاز نیست (403)"
             if "(404)" in message:
                 return "مسیر یا مورد در پنل پیدا نشد (404)"
+            if "HERMES_PANEL_GROUP_NAME" in message:
+                return "نام گروه دسترسی در متغیر HERMES_PANEL_GROUP_NAME تنظیم نشده است."
+            if "HERMES_PANEL_API_URL" in message:
+                return "نشانی اتصال در متغیر HERMES_PANEL_API_URL تنظیم نشده است."
             return "ارتباط یا پاسخ ناموفق بود"
 
         try:
@@ -364,7 +368,7 @@ def register(app, config):
             results.append("✅ اعتبارسنجی کلید: موفق")
         except Exception as exc:
             results.append("❌ بررسی کلید: " + status_label(exc))
-            print(f"Hermes HermesPanel diagnostics /admin failed: {exc}")
+            print(f"Hermes panel diagnostics /admin failed: {exc}")
 
         try:
             users_payload = await api.users()
@@ -376,7 +380,7 @@ def register(app, config):
             results.append(f"✅ دسترسی خواندن کاربران: موفق ({count})")
         except Exception as exc:
             results.append("❌ دسترسی خواندن کاربران: " + status_label(exc))
-            print(f"Hermes HermesPanel diagnostics /users failed: {exc}")
+            print(f"Hermes panel diagnostics /users failed: {exc}")
 
         try:
             group_id = await api.get_default_group_id()
@@ -384,7 +388,7 @@ def register(app, config):
             results.append(f"✅ گروه دسترسی پنل هرمس: پیدا شد (شناسه {group_id})")
         except Exception as exc:
             results.append("❌ گروه دسترسی پنل هرمس: " + status_label(exc))
-            print(f"Hermes HermesPanel diagnostics groups failed: {exc}")
+            print(f"Hermes panel diagnostics groups failed: {exc}")
 
         if auth_ok:
             results.append("")

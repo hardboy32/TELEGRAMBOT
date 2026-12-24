@@ -116,7 +116,7 @@ class HermesPanelClient:
 
     @property
     def configured(self):
-        return bool(self.api_key)
+        return bool(self.api_key and self.base_url)
 
     async def request(self, method, path, *, payload=None):
         if not self.base_url:
@@ -161,6 +161,10 @@ class HermesPanelClient:
         # Use only the documented simple-groups endpoint. The HermesPanel API
         # documentation does not expose /group/{id}, and the optional
         # ?all=true parameter can trigger an unnecessary groups.read denial.
+        if not self.group_name:
+            raise HermesPanelError(
+                "نام گروه دسترسی در HERMES_PANEL_GROUP_NAME تنظیم نشده است."
+            )
         response = await self.request("GET", "/groups/simple")
         if isinstance(response, dict):
             groups = response.get(
@@ -174,10 +178,6 @@ class HermesPanelClient:
         if not isinstance(groups, list):
             raise HermesPanelError("پاسخ فهرست گروه‌های دسترسی معتبر نیست.")
 
-        if not self.group_name:
-            raise HermesPanelError(
-                "نام گروه دسترسی در HERMES_PANEL_GROUP_NAME تنظیم نشده است."
-            )
         matches = [
             group for group in groups
             if isinstance(group, dict)
