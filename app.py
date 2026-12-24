@@ -323,12 +323,6 @@ async def main():
 
         # save_config filters private values, ensuring the local config file
         # is scrubbed after any legacy restore/migration.
-        if fresh_start:
-            # Do not publish the completion marker until clean DB/config
-            # snapshots have both been uploaded successfully.
-            config.pop("_hermes_fresh_start_completed", None)
-            set_fresh_start_complete(False)
-
         save_config(config)
 
         # Before accepting customer/payment handlers, verify that the current
