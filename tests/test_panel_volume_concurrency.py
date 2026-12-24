@@ -1,10 +1,10 @@
 import asyncio
 import unittest
 
-from bot.alihapp import AliHappClient
+from bot.hermes_panel import HermesPanelClient
 
 
-class AliHappVolumeConcurrencyTests(unittest.IsolatedAsyncioTestCase):
+class HermesPanelVolumeConcurrencyTests(unittest.IsolatedAsyncioTestCase):
     async def test_admin_increase_and_paid_renewal_preserve_both_volume_additions(self):
         gb = 1024 ** 3
         current_limit = 10 * gb
@@ -34,10 +34,10 @@ class AliHappVolumeConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                 "subscription_url": "https://vpn.example/sub/shared",
             }
 
-        customer_api = AliHappClient(
+        customer_api = HermesPanelClient(
             base_url="https://example.invalid/api", api_key="test-key"
         )
-        admin_api = AliHappClient(
+        admin_api = HermesPanelClient(
             base_url="https://example.invalid/api", api_key="test-key"
         )
         for api in (customer_api, admin_api):
@@ -55,7 +55,7 @@ class AliHappVolumeConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(None, update_statuses)
 
     async def test_add_user_volume_rejects_non_positive_amount(self):
-        api = AliHappClient(
+        api = HermesPanelClient(
             base_url="https://example.invalid/api", api_key="test-key"
         )
         with self.assertRaisesRegex(Exception, "بیشتر از صفر"):
@@ -77,7 +77,7 @@ class AliHappVolumeConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             statuses.append(status)
             return {"username": username, "data_limit": current_limit}
 
-        api = AliHappClient(
+        api = HermesPanelClient(
             base_url="https://example.invalid/api", api_key="test-key"
         )
         api.get_user = fake_get_user

@@ -11,7 +11,7 @@ from bot.user_handlers import register as register_users
 from bot.admin_handlers import register as register_admin, stop_auto_approval_worker
 from bot.affiliate import register as register_affiliates, init_affiliate_tables
 from bot.store_control import register as register_store_control
-from bot.ali_admin import register as register_ali_admin
+from bot.panel_admin import register as register_panel_admin
 
 from bot.remote_storage import (
     stop_storage,
@@ -253,7 +253,7 @@ async def main():
 
         if fresh_start:
             # Start clean once, without restoring the previous Telegram backups.
-            # AliHapp accounts are remote and are intentionally untouched.
+            # HermesPanel accounts are remote and are intentionally untouched.
             os.makedirs("data", exist_ok=True)
             shutil.copyfile("config.defaults.json", "config.json")
             for path in (
@@ -420,7 +420,7 @@ async def main():
         )
 
 
-        register_ali_admin(
+        register_panel_admin(
             app,
             config
         )

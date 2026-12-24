@@ -1,6 +1,6 @@
 import asyncio
 
-from bot.alihapp import AliHappClient, AliHappError
+from bot.hermes_panel import HermesPanelClient, HermesPanelError
 from bot.database import get_due_free_tests, delete_subscription, mark_free_test_expired
 
 _cleanup_task = None
@@ -8,14 +8,14 @@ CHECK_INTERVAL_SECONDS = 10
 
 
 async def cleanup_free_tests_once(client=None):
-    api = AliHappClient()
+    api = HermesPanelClient()
     for claim in get_due_free_tests():
         username = str(claim.get("username") or "").strip()
         if not username:
             continue
         try:
             await api.delete_user(username)
-        except AliHappError as exc:
+        except HermesPanelError as exc:
             message = str(exc).lower()
             if "404" not in message and "not found" not in message:
                 print(f"Trial account deletion will retry for {username}: {exc}")

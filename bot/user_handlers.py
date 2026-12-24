@@ -50,7 +50,7 @@ from bot.helpers import (
     normalize_username,
     valid_username,
     format_price,
-    format_jalali_datetime,
+    format_jalpanel_datetime,
     payment_receipt_token
 )
 
@@ -67,8 +67,8 @@ from bot.keyboards import (
 
 from bot.remote_storage import store_media_message
 
-from bot.alihapp import (
-    AliHappClient, AliHappError, extract_user_data, extract_subscription_url, find_available_username
+from bot.hermes_panel import (
+    HermesPanelClient, HermesPanelError, extract_user_data, extract_subscription_url, find_available_username
 )
 
 from bot.referrals import record_successful_purchase
@@ -129,7 +129,7 @@ def _subscription_delivery_keyboard(subscription_id, url, *, include_delete=Fals
 async def _live_subscription_details(sub):
     username = str(sub.get('username') or '').strip()
     if not username: return None, None, 'نام کاربری این اشتراک ثبت نشده است.'
-    api = AliHappClient()
+    api = HermesPanelClient()
     if not api.configured: return None, None, 'اتصال سرویس در دسترس نیست.'
     try:
         raw = await api.get_user(username)
@@ -153,9 +153,9 @@ async def _live_subscription_details(sub):
         if not url.startswith(('https://', 'http://')):
             url = ''
         return '\n'.join(lines), url, None
-    except AliHappError as exc: return None, None, "خطای موقت هنگام دریافت وضعیت اشتراک."
+    except HermesPanelError as exc: return None, None, "خطای موقت هنگام دریافت وضعیت اشتراک."
     except Exception as exc:
-        print(f"AliHapp status lookup error for {username}: {exc}")
+        print(f"HermesPanel status lookup error for {username}: {exc}")
         return None, None, 'خطای موقت هنگام دریافت وضعیت اشتراک.'
 
 from bot.order_locks import serialize_user_order_action
@@ -273,7 +273,7 @@ def _wallet_transactions_text(entries, offset):
             f"<b>{index}. {html.escape(transaction_type)}</b>\n"
             f"💰 مبلغ: <b>{sign}{format_price(abs(amount))} تومان</b>\n"
             f"🧾 {description}{reference}\n"
-            f"📅 {html.escape(str(format_jalali_datetime(item.get('created_at'))))}"
+            f"📅 {html.escape(str(format_jalpanel_datetime(item.get('created_at'))))}"
         )
         if index < offset + len(entries):
             lines.append("")
@@ -386,17 +386,17 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
         return
     state["wallet_processing"] = True
     user_states[user_id] = state
-    if not AliHappClient().configured:
+    if not HermesPanelClient().configured:
         state.pop("wallet_processing", None)
         user_states[user_id] = state
         await query.answer("پرداخت کیف پول تا زمان فعال بودن اتصال سرویس در دسترس نیست.", show_alert=True)
         return
     if order_type == "renew":
         try:
-            remote_payload = await AliHappClient().get_user(str(state.get("username") or "").strip())
+            remote_payload = await HermesPanelClient().get_user(str(state.get("username") or "").strip())
             remote_user = extract_user_data(remote_payload)
             if not remote_user or not remote_user.get("username"):
-                raise AliHappError("اکانت در سرویس پیدا نشد.")
+                raise HermesPanelError("اکانت در سرویس پیدا نشد.")
         except Exception as exc:
             state.pop("wallet_processing", None)
             user_states[user_id] = state
@@ -404,7 +404,7 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
                 "این اشتراک در سرویس وجود ندارد یا وضعیت آن قابل تأیید نیست؛ هیچ مبلغی از کیف پول کسر نشد.",
                 show_alert=True
             )
-            print(f"AliHapp wallet renewal pre-check failed for {user_id}: {exc}")
+            print(f"HermesPanel wallet renewal pre-check failed for {user_id}: {exc}")
             return
 
     service = (
@@ -477,24 +477,24 @@ async def _finish_wallet_order(client, query, user_id, state, order_type, config
         order = get_order(order_id)
         if not order:
             raise RuntimeError(f"Wallet order #{order_id} disappeared after debit.")
-        alihapp = AliHappClient()
+        hermes_panel = HermesPanelClient()
         username = str(order.get("username") or "").strip()
         volume_gb = int(order.get("volume_gb") or 0)
         if not username or volume_gb <= 0:
             raise ValueError("اطلاعات سفارش برای فعال‌سازی معتبر نیست.")
         api_mutation_started = True
         if order_type == "renew":
-            api_user, subscription_url = await alihapp.renew_user(
+            api_user, subscription_url = await hermes_panel.renew_user(
                 username=username, add_volume_gb=volume_gb
             )
         else:
-            api_user = await alihapp.create_user(
+            api_user = await hermes_panel.create_user(
                 username=username, volume_gb=volume_gb,
                 note=f"Hermes wallet order #{order_id}"
             )
             subscription_url = extract_subscription_url(api_user)
         if not subscription_url:
-            raise AliHappError("لینک اشتراک از سرویس دریافت نشد.")
+            raise HermesPanelError("لینک اشتراک از سرویس دریافت نشد.")
         subscription_id = save_subscription(
             user_id=user_id, order_id=order_id, service_name=order["service_name"],
             username=username, subscription_url=subscription_url, config_text=None
@@ -863,7 +863,7 @@ def register(app, config):
                 user_states.pop(user_id, None)
                 await message.reply_text("⛔ گزینه خرید سرویس فعلاً غیرفعال است.", reply_markup=_menu(config, user_id))
                 return
-            if not AliHappClient().configured:
+            if not HermesPanelClient().configured:
                 await message.reply_text("⛔ اتصال سرویس فعال نیست؛ تا زمان برقراری اتصال، امکان ثبت سفارش جدید وجود ندارد.", reply_markup=_menu(config, user_id))
                 return
 
@@ -985,7 +985,7 @@ def register(app, config):
             if not subscriptions:
                 await message.reply_text("📊 اشتراک فعالی ندارید.")
                 return
-            if not AliHappClient().configured:
+            if not HermesPanelClient().configured:
                 await message.reply_text("⛔ دریافت وضعیت لحظه‌ای فعلاً در دسترس نیست.", reply_markup=_menu(config, user_id))
                 return
             await message.reply_text("⏳ در حال دریافت وضعیت اشتراک‌ها...")
@@ -1053,7 +1053,7 @@ def register(app, config):
                     f"📦 {order['service_name']}\n"
                     f"💰 {format_price(order['final_price'])} تومان\n"
                     f"🔵 {_order_status_label(order.get('status'))}\n"
-                    f"📅 {format_jalali_datetime(order.get('created_at'))}\n"
+                    f"📅 {format_jalpanel_datetime(order.get('created_at'))}\n"
                 )
 
             await message.reply_text(
@@ -1078,7 +1078,7 @@ def register(app, config):
                 "",
                 f"🆔 شناسه: {user_id}",
                 f"👤 نام کاربری: {user.get('username') or 'ندارد'}",
-                f"📅 عضویت: {format_jalali_datetime(user.get('joined_at'))}",
+                f"📅 عضویت: {format_jalpanel_datetime(user.get('joined_at'))}",
             ]
             invoices = get_user_invoices(user_id, 10)
             pending = [x for x in invoices if x.get("status") == "pending"]
@@ -1168,7 +1168,7 @@ def register(app, config):
             if not config.get("free_test_enabled", True):
                 await message.reply_text("⛔ دریافت تست رایگان فعلاً غیرفعال است.", reply_markup=_menu(config, user_id))
                 return
-            if not AliHappClient().configured:
+            if not HermesPanelClient().configured:
                 await message.reply_text("⛔ سرویس تست در حال حاضر در دسترس نیست؛ لطفاً بعداً تلاش کنید.", reply_markup=_menu(config, user_id))
                 return
             trial_username = f"trial_{user_id}_{secrets.randbelow(90000) + 10000}"
@@ -1176,7 +1176,7 @@ def register(app, config):
             if not claim_free_test(user_id, trial_username, expires_at):
                 await message.reply_text("🎁 شما قبلاً اشتراک تست خود را دریافت کرده‌اید. هر کاربر فقط یک بار امکان دریافت تست دارد.", reply_markup=_menu(config, user_id))
                 return
-            api = AliHappClient()
+            api = HermesPanelClient()
             trial_subscription_id = None
             try:
                 payload = await api.create_user(
@@ -1187,7 +1187,7 @@ def register(app, config):
                 )
                 trial_url = extract_subscription_url(payload)
                 if not trial_url:
-                    raise AliHappError("لینک اشتراک تست دریافت نشد.")
+                    raise HermesPanelError("لینک اشتراک تست دریافت نشد.")
                 trial_subscription_id = save_subscription(
                     user_id=user_id, order_id=None,
                     service_name="اشتراک تست ۵۰۰ مگابایتی",
@@ -1203,7 +1203,7 @@ def register(app, config):
                 try:
                     try:
                         await api.delete_user(trial_username)
-                    except AliHappError as cleanup_error:
+                    except HermesPanelError as cleanup_error:
                         cleanup_message = str(cleanup_error).lower()
                         if '404' not in cleanup_message and 'not found' not in cleanup_message:
                             raise
@@ -1381,11 +1381,11 @@ def register(app, config):
                 await message.reply_text("⛔ این اشتراک قابل تمدید نیست.")
                 return
 
-            if not AliHappClient().configured:
+            if not HermesPanelClient().configured:
                 await message.reply_text("⛔ سرویس تمدید موقتاً در دسترس نیست؛ بعداً دوباره تلاش کنید.")
                 return
             try:
-                remote_payload = await AliHappClient().get_user(username)
+                remote_payload = await HermesPanelClient().get_user(username)
                 remote_user = extract_user_data(remote_payload)
                 if not remote_user or not remote_user.get("username"):
                     await message.reply_text("❌ این اشتراک در حال حاضر قابل تمدید نیست.")
@@ -1772,8 +1772,8 @@ def register(app, config):
                 )
                 return
 
-            alihapp = AliHappClient()
-            if not alihapp.configured:
+            hermes_panel = HermesPanelClient()
+            if not hermes_panel.configured:
                 await message.reply_text(
                     "❌ اتصال سرویس تنظیم نشده است؛ فعلاً امکان ثبت نام کاربری و خرید وجود ندارد."
                 )
@@ -1782,9 +1782,9 @@ def register(app, config):
             try:
                 # Keep the exact name when available; only if occupied, try
                 # randomized two-digit suffixes (00-99).
-                username = await find_available_username(alihapp, base_username)
-            except AliHappError as exc:
-                print(f"AliHapp username availability check failed: {exc}")
+                username = await find_available_username(hermes_panel, base_username)
+            except HermesPanelError as exc:
+                print(f"HermesPanel username availability check failed: {exc}")
                 error_text = str(exc).casefold()
                 if "تمام پسوندهای دورقمی" in error_text:
                     await message.reply_text(
@@ -1796,7 +1796,7 @@ def register(app, config):
                     )
                 return
             except Exception as exc:
-                print(f"AliHapp username availability check failed: {exc}")
+                print(f"HermesPanel username availability check failed: {exc}")
                 await message.reply_text(
                     "⚠️ ارتباط با سرویس برای بررسی نام کاربری برقرار نشد. کمی بعد دوباره تلاش کنید."
                 )
@@ -2248,7 +2248,7 @@ def register(app, config):
                     )
                 receipt_lines.extend([
                     f"🔵 وضعیت: {_order_status_label(order.get('status'))}",
-                    f"📅 تاریخ: {format_jalali_datetime(order.get('created_at'))}",
+                    f"📅 تاریخ: {format_jalpanel_datetime(order.get('created_at'))}",
                 ])
 
                 await client.send_photo(
@@ -2577,20 +2577,20 @@ def register(app, config):
             )
             return
 
-        # Legacy-provider subscriptions are not renewable through AliHapp.
-        # Confirm that the exact username still exists in AliHapp before
+        # Legacy-provider subscriptions are not renewable through HermesPanel.
+        # Confirm that the exact username still exists in HermesPanel before
         # showing either card or wallet renewal options.
-        alihapp = AliHappClient()
-        if not alihapp.configured:
+        hermes_panel = HermesPanelClient()
+        if not hermes_panel.configured:
             await query.answer("اتصال سرویس در دسترس نیست؛ تمدید ممکن نیست.", show_alert=True)
             return
         try:
-            remote_payload = await alihapp.get_user(str(sub.get("username") or "").strip())
+            remote_payload = await hermes_panel.get_user(str(sub.get("username") or "").strip())
             remote_user = extract_user_data(remote_payload)
             if not remote_user or not remote_user.get("username"):
                 await query.answer("این اشتراک در سرویس پیدا نشد و قابل تمدید نیست.", show_alert=True)
                 return
-        except AliHappError as exc:
+        except HermesPanelError as exc:
             message = str(exc).lower()
             if "404" in message or "not found" in message:
                 await query.answer("این اشتراک متعلق به سرویس قبلی است یا در سرویس وجود ندارد؛ تمدید آن ممکن نیست.", show_alert=True)
@@ -2598,7 +2598,7 @@ def register(app, config):
                 await query.answer("وضعیت اشتراک در سرویس مشخص نشد؛ لطفاً بعداً دوباره تلاش کنید.", show_alert=True)
             return
         except Exception as exc:
-            print(f"AliHapp renewal pre-check failed: {exc}")
+            print(f"HermesPanel renewal pre-check failed: {exc}")
             await query.answer("ارتباط با سرویس برقرار نشد؛ تمدید فعلاً ممکن نیست.", show_alert=True)
             return
 

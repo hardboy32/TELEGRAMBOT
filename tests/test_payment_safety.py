@@ -5,17 +5,17 @@ import tempfile
 import unittest
 
 from bot import database
-from bot.alihapp import (
-    AliHappClient, extract_user_data, extract_subscription_url
+from bot.hermes_panel import (
+    HermesPanelClient, extract_user_data, extract_subscription_url
 )
-from bot.helpers import append_username_suffix, format_jalali_datetime, calc, payment_receipt_token
+from bot.helpers import append_username_suffix, format_jalpanel_datetime, calc, payment_receipt_token
 from bot.messages import custom_volume_quote_lines, order_text, payment
 
 
 class JalaliDateTests(unittest.TestCase):
-    def test_formats_gregorian_timestamp_as_jalali_date(self):
+    def test_formats_gregorian_timestamp_as_jalpanel_date(self):
         self.assertEqual(
-            format_jalali_datetime("2026-12-09 03:42:18"),
+            format_jalpanel_datetime("2026-12-09 03:42:18"),
             "1405/09/18 - 03:42"
         )
 
@@ -636,7 +636,7 @@ class PaymentSafetyTests(unittest.TestCase):
         self.assertEqual(database.get_wallet_balance(100), 4000)
 
 
-class AliHappClientTests(unittest.IsolatedAsyncioTestCase):
+class HermesPanelClientTests(unittest.IsolatedAsyncioTestCase):
 
     def test_extract_subscription_url_from_nested_api_envelopes(self):
         payload = {
@@ -682,7 +682,7 @@ class AliHappClientTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_concurrent_renewals_do_not_overwrite_each_other(self):
-        client = AliHappClient(base_url="https://example.invalid/api", api_key="test-key")
+        client = HermesPanelClient(base_url="https://example.invalid/api", api_key="test-key", group_name="hermes_panel")
         current_limit = 10 * 1024 ** 3
 
         async def fake_get_user(username):
@@ -708,14 +708,14 @@ class AliHappClientTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(current_limit, 20 * 1024 ** 3)
 
-    async def test_create_user_assigns_the_alihapp_group(self):
-        client = AliHappClient(base_url="https://example.invalid/api", api_key="test-key")
+    async def test_create_user_assigns_the_hermes_panel_group(self):
+        client = HermesPanelClient(base_url="https://example.invalid/api", api_key="test-key", group_name="hermes_panel")
         calls = []
 
         async def fake_request(method, path, *, payload=None):
             calls.append((method, path, payload))
             if path == "/groups/simple":
-                return {"groups": [{"id": 17, "name": "alihapp"}], "total": 1}
+                return {"groups": [{"id": 17, "name": "hermes_panel"}], "total": 1}
             if path == "/user":
                 return {"username": "pari_12345", "subscription_url": "https://vpn.example/sub/pari"}
             raise AssertionError(f"Unexpected API call: {method} {path}")
@@ -727,8 +727,8 @@ class AliHappClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(create_payload["group_ids"], [17])
         self.assertEqual(create_payload["data_limit"], 10 * 1024 ** 3)
 
-    async def test_create_user_refuses_missing_alihapp_group(self):
-        client = AliHappClient(base_url="https://example.invalid/api", api_key="test-key")
+    async def test_create_user_refuses_missing_hermes_panel_group(self):
+        client = HermesPanelClient(base_url="https://example.invalid/api", api_key="test-key", group_name="hermes_panel")
 
         async def fake_request(method, path, *, payload=None):
             if path == "/groups/simple":
@@ -736,16 +736,16 @@ class AliHappClientTests(unittest.IsolatedAsyncioTestCase):
             raise AssertionError(f"Unexpected API call: {method} {path}")
 
         client.request = fake_request
-        with self.assertRaisesRegex(Exception, "گروه alihapp"):
+        with self.assertRaisesRegex(Exception, "گروه دسترسی هرمس"):
             await client.create_user("pari_12345", 10)
 
     async def test_create_user_sends_group_proxy_table_and_byte_quota(self):
-        client = AliHappClient(base_url="https://example.invalid/api", api_key="test-key")
+        client = HermesPanelClient(base_url="https://example.invalid/api", api_key="test-key", group_name="hermes_panel")
         captured = {}
 
         async def fake_request(method, path, *, payload=None):
             if path == "/groups/simple":
-                return {"groups": [{"id": 17, "name": "alihapp"}], "total": 1}
+                return {"groups": [{"id": 17, "name": "hermes_panel"}], "total": 1}
             captured.update({"method": method, "path": path, "payload": payload})
             return {"username": "customer"}
 

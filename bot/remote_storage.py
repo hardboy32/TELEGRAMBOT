@@ -365,7 +365,8 @@ def _sanitized_config():
             "bot_token",
             "payment_card",
             "payment_name",
-            "alihapp_api_key",
+            "hermes_panel_api_key",
+            "hermes_panel_api_url",
         }
         return {
             key: value for key, value in data.items()

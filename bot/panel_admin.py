@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from pyrogram import filters, StopPropagation
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
-from bot.alihapp import AliHappClient, AliHappError, extract_user_data
+from bot.hermes_panel import HermesPanelClient, HermesPanelError, extract_user_data
 from bot.helpers import primary_admin
 from bot.database import (
     search_subscriptions,
@@ -15,7 +15,7 @@ from bot.database import (
 from bot.state_store import PersistentStateMap
 
 
-states = PersistentStateMap("ali_admin", ttl_seconds=30 * 60)
+states = PersistentStateMap("panel_admin", ttl_seconds=30 * 60)
 _admin_states = PersistentStateMap("admin", ttl_seconds=24 * 60 * 60)
 _GB = 1024 ** 3
 
@@ -84,12 +84,12 @@ def _safe_username(value):
 
 def _home_keyboard():
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔎 جستجوی مستقیم در هرمس", callback_data="ali_admin_search")],
-        [InlineKeyboardButton("👥 جستجوی مشتریان Hermes", callback_data="ali_admin_local_search")],
-        [InlineKeyboardButton("📊 آمار هرمس", callback_data="ali_admin_stats")],
-        [InlineKeyboardButton("👥 افزایش حجم گروهی", callback_data="ali_admin_bulk_start")],
-        [InlineKeyboardButton("🧪 تست اتصال و دسترسی‌ها", callback_data="ali_admin_diagnostics")],
-        [InlineKeyboardButton("🧩 بررسی تنظیمات گروه", callback_data="ali_admin_group")],
+        [InlineKeyboardButton("🔎 جستجوی مستقیم در هرمس", callback_data="panel_admin_search")],
+        [InlineKeyboardButton("👥 جستجوی مشتریان Hermes", callback_data="panel_admin_local_search")],
+        [InlineKeyboardButton("📊 آمار هرمس", callback_data="panel_admin_stats")],
+        [InlineKeyboardButton("👥 افزایش حجم گروهی", callback_data="panel_admin_bulk_start")],
+        [InlineKeyboardButton("🧪 تست اتصال و دسترسی‌ها", callback_data="panel_admin_diagnostics")],
+        [InlineKeyboardButton("🧩 بررسی تنظیمات گروه", callback_data="panel_admin_group")],
         [InlineKeyboardButton("⬅️ پنل مدیریت", callback_data="admin_home")],
     ])
 
@@ -99,25 +99,25 @@ def _user_keyboard(username, status):
     status = str(status or "").lower()
     rows = []
     if status == "active":
-        rows.append([InlineKeyboardButton("⏸ توقف سرویس", callback_data=f"ali_admin_pause_{username}")])
+        rows.append([InlineKeyboardButton("⏸ توقف سرویس", callback_data=f"panel_admin_pause_{username}")])
     else:
-        rows.append([InlineKeyboardButton("▶️ اجرای مجدد سرویس", callback_data=f"ali_admin_resume_{username}")])
+        rows.append([InlineKeyboardButton("▶️ اجرای مجدد سرویس", callback_data=f"panel_admin_resume_{username}")])
     rows.extend([
-        [InlineKeyboardButton("➕ افزایش حجم", callback_data=f"ali_admin_addvol_{username}")],
-        [InlineKeyboardButton("📦 تعیین سقف کل حجم", callback_data=f"ali_admin_limit_{username}")],
-        [InlineKeyboardButton("📅 افزایش مهلت (روز)", callback_data=f"ali_admin_days_{username}")],
-        [InlineKeyboardButton("♻️ ریست مصرف", callback_data=f"ali_admin_reset_{username}")],
-        [InlineKeyboardButton("⬅️ پنل هرمس", callback_data="ali_admin_home")],
+        [InlineKeyboardButton("➕ افزایش حجم", callback_data=f"panel_admin_addvol_{username}")],
+        [InlineKeyboardButton("📦 تعیین سقف کل حجم", callback_data=f"panel_admin_limit_{username}")],
+        [InlineKeyboardButton("📅 افزایش مهلت (روز)", callback_data=f"panel_admin_days_{username}")],
+        [InlineKeyboardButton("♻️ ریست مصرف", callback_data=f"panel_admin_reset_{username}")],
+        [InlineKeyboardButton("⬅️ پنل هرمس", callback_data="panel_admin_home")],
     ])
     return InlineKeyboardMarkup(rows)
 
 
 async def _show_user(client, query, username, *, answer=True):
-    api = AliHappClient()
+    api = HermesPanelClient()
     payload = await api.get_user(username)
     user = extract_user_data(payload)
     if not user:
-        raise AliHappError("اطلاعات کاربر در هرمس پیدا نشد.")
+        raise HermesPanelError("اطلاعات کاربر در هرمس پیدا نشد.")
     limit = int(user.get("data_limit") or 0)
     used = int(user.get("used_traffic") or 0)
     remaining = max(0, limit - used) if limit > 0 else None
@@ -142,16 +142,16 @@ async def _show_user(client, query, username, *, answer=True):
 
 def register(app, config):
 
-    # Do not let an unfinished AliHapp admin input consume customer-menu text.
+    # Do not let an unfinished HermesPanel admin input consume customer-menu text.
     @app.on_message(
         filters.private & filters.text,
         group=-19
     )
-    async def cancel_ali_admin_input_on_customer_navigation(client, message):
+    async def cancel_panel_admin_input_on_customer_navigation(client, message):
         user_id = message.from_user.id
         if not primary_admin(user_id, config):
             return
-        # Leave unfinished AliHapp input before any menu or command handler.
+        # Leave unfinished HermesPanel input before any menu or command handler.
         text = " ".join(
             (message.text or "").replace("\\ufe0e", "").replace("\\ufe0f", "")
             .replace("\\u200b", "").replace("\\u200e", "").replace("\\u200f", "")
@@ -203,8 +203,8 @@ def register(app, config):
         if text in navigation_labels:
             states.pop(user_id, None)
 
-    @app.on_callback_query(filters.regex(r"^ali_admin_home$"))
-    async def ali_admin_home(client, query):
+    @app.on_callback_query(filters.regex(r"^panel_admin_home$"))
+    async def panel_admin_home(client, query):
         if not primary_admin(query.from_user.id, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
@@ -214,19 +214,19 @@ def register(app, config):
         await query.message.edit_text("🛰️ مدیریت هرمس\n\nعملیات مدیریتی مستقیماً روی پنل هرمس انجام می‌شود.", reply_markup=_home_keyboard())
         await query.answer()
 
-    @app.on_callback_query(filters.regex(r"^ali_admin_local_search$"))
-    async def ali_admin_local_search(client, query):
+    @app.on_callback_query(filters.regex(r"^panel_admin_local_search$"))
+    async def panel_admin_local_search(client, query):
         if not primary_admin(query.from_user.id, config):
             return
         states[query.from_user.id] = {"step": "local_search"}
         await query.message.edit_text(
             "نام کاربری VPN، نام تلگرام، یوزرنیم تلگرام یا شناسه عددی مشتری را بفرستید.",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("لغو", callback_data="ali_admin_home")]]),
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("لغو", callback_data="panel_admin_home")]]),
         )
         await query.answer()
 
-    @app.on_callback_query(filters.regex(r"^ali_admin_local_\d+$"))
-    async def ali_admin_local_open(client, query):
+    @app.on_callback_query(filters.regex(r"^panel_admin_local_\d+$"))
+    async def panel_admin_local_open(client, query):
         if not primary_admin(query.from_user.id, config):
             return
         from bot.database import get_subscription
@@ -240,20 +240,20 @@ def register(app, config):
         except Exception as exc:
             await query.answer(f"دریافت اطلاعات ناموفق بود: {str(exc)[:160]}", show_alert=True)
 
-    @app.on_callback_query(filters.regex(r"^ali_admin_bulk_start$"))
-    async def ali_admin_bulk_start(client, query):
+    @app.on_callback_query(filters.regex(r"^panel_admin_bulk_start$"))
+    async def panel_admin_bulk_start(client, query):
         if not primary_admin(query.from_user.id, config):
             return
         states[query.from_user.id] = {"step": "bulk_users"}
         await query.message.edit_text(
             "نام کاربری اکانت‌های موردنظر را بفرستید؛ هر نام در یک خط یا با کاما جدا شود.\n"
             "فقط اکانت‌هایی که همین‌جا مشخص می‌کنید تغییر می‌کنند.",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("لغو", callback_data="ali_admin_home")]]),
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("لغو", callback_data="panel_admin_home")]]),
         )
         await query.answer()
 
-    @app.on_callback_query(filters.regex(r"^ali_admin_bulk_confirm$"))
-    async def ali_admin_bulk_confirm(client, query):
+    @app.on_callback_query(filters.regex(r"^panel_admin_bulk_confirm$"))
+    async def panel_admin_bulk_confirm(client, query):
         if not primary_admin(query.from_user.id, config):
             return
         state = states.get(query.from_user.id) or {}
@@ -263,7 +263,7 @@ def register(app, config):
             await query.answer("اطلاعات عملیات گروهی ناقص است؛ دوباره شروع کنید.", show_alert=True)
             return
         await query.answer("عملیات گروهی شروع شد؛ لطفاً منتظر بمانید.")
-        api = AliHappClient()
+        api = HermesPanelClient()
         succeeded = []
         failed = []
         for username in usernames:
@@ -286,21 +286,21 @@ def register(app, config):
             report.append("\nموارد ناموفق:\n" + "\n".join(failed[:15]))
         await query.message.edit_text("\n".join(report), reply_markup=_home_keyboard())
 
-    @app.on_callback_query(filters.regex(r"^ali_admin_search$"))
-    async def ali_admin_search(client, query):
+    @app.on_callback_query(filters.regex(r"^panel_admin_search$"))
+    async def panel_admin_search(client, query):
         if not primary_admin(query.from_user.id, config):
             return
         states[query.from_user.id] = {"step": "search"}
-        await query.message.edit_text("نام کاربری اشتراک را بفرستید تا اطلاعات زنده آن از هرمس دریافت شود.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("لغو", callback_data="ali_admin_home")]]))
+        await query.message.edit_text("نام کاربری اشتراک را بفرستید تا اطلاعات زنده آن از هرمس دریافت شود.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("لغو", callback_data="panel_admin_home")]]))
         await query.answer()
 
-    @app.on_callback_query(filters.regex(r"^ali_admin_stats$"))
-    async def ali_admin_stats(client, query):
+    @app.on_callback_query(filters.regex(r"^panel_admin_stats$"))
+    async def panel_admin_stats(client, query):
         if not primary_admin(query.from_user.id, config):
             return
         await query.answer("در حال دریافت آمار...")
         try:
-            api = AliHappClient()
+            api = HermesPanelClient()
             payload = await api.users()
             users = _users_from_response(payload)
             counts = {}
@@ -328,19 +328,19 @@ def register(app, config):
         except Exception as exc:
             await query.message.edit_text(f"❌ دریافت آمار ناموفق بود:\n{html.escape(str(exc)[:700])}", reply_markup=_home_keyboard())
 
-    @app.on_callback_query(filters.regex(r"^ali_admin_diagnostics$"))
-    async def ali_admin_diagnostics(client, query):
+    @app.on_callback_query(filters.regex(r"^panel_admin_diagnostics$"))
+    async def panel_admin_diagnostics(client, query):
         if not primary_admin(query.from_user.id, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
 
         await query.answer("در حال آزمایش اتصال؛ لطفاً صبر کنید...")
-        api = AliHappClient()
+        api = HermesPanelClient()
         if not api.configured:
             await query.message.edit_text(
                 "🧪 نتیجه بررسی اتصال هرمس\n\n"
                 "🔴 کلید اتصال در تنظیمات هاست پیدا نشد.\n"
-                "متغیر ALIHAPP_API_KEY باید در بخش Variables هاست تنظیم شود.",
+                "متغیرهای HERMES_PANEL_API_URL و HERMES_PANEL_API_KEY باید در بخش Variables هاست تنظیم شوند.",
                 reply_markup=_home_keyboard(),
             )
             return
@@ -364,7 +364,7 @@ def register(app, config):
             results.append("✅ اعتبارسنجی کلید: موفق")
         except Exception as exc:
             results.append("❌ بررسی کلید: " + status_label(exc))
-            print(f"Hermes AliHapp diagnostics /admin failed: {exc}")
+            print(f"Hermes HermesPanel diagnostics /admin failed: {exc}")
 
         try:
             users_payload = await api.users()
@@ -376,15 +376,15 @@ def register(app, config):
             results.append(f"✅ دسترسی خواندن کاربران: موفق ({count})")
         except Exception as exc:
             results.append("❌ دسترسی خواندن کاربران: " + status_label(exc))
-            print(f"Hermes AliHapp diagnostics /users failed: {exc}")
+            print(f"Hermes HermesPanel diagnostics /users failed: {exc}")
 
         try:
             group_id = await api.get_default_group_id()
             auth_ok = True
-            results.append(f"✅ گروه دسترسی alihapp: پیدا شد (شناسه {group_id})")
+            results.append(f"✅ گروه دسترسی پنل هرمس: پیدا شد (شناسه {group_id})")
         except Exception as exc:
-            results.append("❌ گروه دسترسی alihapp: " + status_label(exc))
-            print(f"Hermes AliHapp diagnostics groups failed: {exc}")
+            results.append("❌ گروه دسترسی پنل هرمس: " + status_label(exc))
+            print(f"Hermes HermesPanel diagnostics groups failed: {exc}")
 
         if auth_ok:
             results.append("")
@@ -398,16 +398,16 @@ def register(app, config):
             reply_markup=_home_keyboard(),
         )
 
-    @app.on_callback_query(filters.regex(r"^ali_admin_group$"))
-    async def ali_admin_group(client, query):
+    @app.on_callback_query(filters.regex(r"^panel_admin_group$"))
+    async def panel_admin_group(client, query):
         if not primary_admin(query.from_user.id, config):
             return
         try:
-            api = AliHappClient()
+            api = HermesPanelClient()
             group_id = await api.get_default_group_id()
             text = (
                 "🧩 وضعیت گروه دسترسی Hermes\n\n"
-                "نام گروه: <code>alihapp</code>\n"
+                "گروه دسترسی: <b>گروه اختصاصی هرمس</b>\n"
                 f"شناسه گروه: <code>{group_id}</code>\n"
                 "منبع بررسی: فهرست ساده گروه‌ها از API رسمی پنل"
             )
@@ -416,13 +416,13 @@ def register(app, config):
         except Exception as exc:
             await query.answer(f"خطا: {str(exc)[:180]}", show_alert=True)
 
-    @app.on_callback_query(filters.regex(r"^ali_admin_(pause|resume|reset)_([A-Za-z0-9_-]{1,32})$"))
-    async def ali_admin_user_action(client, query):
+    @app.on_callback_query(filters.regex(r"^panel_admin_(pause|resume|reset)_([A-Za-z0-9_-]{1,32})$"))
+    async def panel_admin_user_action(client, query):
         if not primary_admin(query.from_user.id, config):
             return
         _, _, action, username = query.data.split("_", 3)
         try:
-            api = AliHappClient()
+            api = HermesPanelClient()
             if action == "pause":
                 await api.update_user(username, status="disabled")
                 update_subscriptions_status_by_username(username, "disabled")
@@ -440,8 +440,8 @@ def register(app, config):
         except Exception as exc:
             await query.answer(f"عملیات انجام نشد: {str(exc)[:160]}", show_alert=True)
 
-    @app.on_callback_query(filters.regex(r"^ali_admin_(addvol|limit|days)_([A-Za-z0-9_-]{1,32})$"))
-    async def ali_admin_user_edit_prompt(client, query):
+    @app.on_callback_query(filters.regex(r"^panel_admin_(addvol|limit|days)_([A-Za-z0-9_-]{1,32})$"))
+    async def panel_admin_user_edit_prompt(client, query):
         if not primary_admin(query.from_user.id, config):
             return
         _, _, action, username = query.data.split("_", 3)
@@ -451,11 +451,11 @@ def register(app, config):
             "days": "چند روز به تاریخ انقضای فعلی اضافه شود؟ فقط عدد مثبت بفرستید.",
         }
         states[query.from_user.id] = {"step": action, "username": username}
-        await query.message.edit_text(labels[action], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("لغو", callback_data="ali_admin_home")]]))
+        await query.message.edit_text(labels[action], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("لغو", callback_data="panel_admin_home")]]))
         await query.answer()
 
     @app.on_message(filters.private & filters.text, group=-3)
-    async def ali_admin_text(client, message):
+    async def panel_admin_text(client, message):
         user_id = message.from_user.id
         if not primary_admin(user_id, config):
             return
@@ -511,8 +511,8 @@ def register(app, config):
                 f"مجموع افزایش در صورت موفقیت همه: {amount * len(usernames)}GB\n\n"
                 "برای اجرا، تأیید کنید.",
                 reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("✅ تأیید افزایش حجم", callback_data="ali_admin_bulk_confirm")],
-                    [InlineKeyboardButton("❌ لغو", callback_data="ali_admin_home")],
+                    [InlineKeyboardButton("✅ تأیید افزایش حجم", callback_data="panel_admin_bulk_confirm")],
+                    [InlineKeyboardButton("❌ لغو", callback_data="panel_admin_home")],
                 ]),
             )
             raise StopPropagation
@@ -527,8 +527,8 @@ def register(app, config):
             for item in matches:
                 name = item.get("first_name") or item.get("telegram_username") or str(item.get("user_id"))
                 title = f"{item.get('service_name') or 'VPN'} | {item.get('username') or 'بدون نام'} | {name}"
-                rows.append([InlineKeyboardButton(title[:60], callback_data=f"ali_admin_local_{item['id']}")])
-            rows.append([InlineKeyboardButton("⬅️ پنل هرمس", callback_data="ali_admin_home")])
+                rows.append([InlineKeyboardButton(title[:60], callback_data=f"panel_admin_local_{item['id']}")])
+            rows.append([InlineKeyboardButton("⬅️ پنل هرمس", callback_data="panel_admin_home")])
             await message.reply_text(
                 f"نتیجه جستجو: {len(matches)} اشتراک\nبرای مشاهده اطلاعات زنده از هرمس انتخاب کنید.",
                 reply_markup=InlineKeyboardMarkup(rows),
@@ -538,10 +538,10 @@ def register(app, config):
         if step == "search":
             try:
                 username = _safe_username(text)
-                payload = await AliHappClient().get_user(username)
+                payload = await HermesPanelClient().get_user(username)
                 user = extract_user_data(payload)
                 if not user:
-                    raise AliHappError("کاربر پیدا نشد.")
+                    raise HermesPanelError("کاربر پیدا نشد.")
                 states.pop(user_id, None)
                 limit = int(user.get("data_limit") or 0)
                 used = int(user.get("used_traffic") or 0)
@@ -565,7 +565,7 @@ def register(app, config):
             if amount <= 0:
                 raise ValueError
             username = _safe_username(state.get("username"))
-            api = AliHappClient()
+            api = HermesPanelClient()
             if step == "addvol":
                 # Share the same per-username lock as paid renewals and the
                 # bulk admin operation; never write a quota based on stale data.
