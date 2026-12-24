@@ -1,7 +1,6 @@
 import asyncio
 import json
 import os
-import shutil
 
 from pyrogram import Client
 
@@ -189,7 +188,6 @@ async def main():
     storage_started = False
     restored = False
     fresh_start_marker = "data/.hermes_fresh_start_completed"
-    fresh_start = False
 
     try:
 
@@ -247,46 +245,24 @@ async def main():
                 )
 
         local_setup_done = os.path.isfile(fresh_start_marker)
-        fresh_start = not local_setup_done and not remote_setup_done
         if remote_setup_done:
             set_fresh_start_complete(True)
 
-        if fresh_start:
-            # Start clean once, without restoring the previous Telegram backups.
-            # HermesPanel accounts are remote and are intentionally untouched.
-            os.makedirs("data", exist_ok=True)
-            shutil.copyfile("config.defaults.json", "config.json")
-            for path in (
-                "data/cafe_hermes.db",
-                "data/cafe_hermes.db-wal",
-                "data/cafe_hermes.db-shm",
-            ):
-                try:
-                    os.remove(path)
-                except FileNotFoundError:
-                    pass
-            print("Automatic first setup: old local DB/config and remote restore skipped.")
-
-        if storage_started:
-            print("Checking Remote Storage...")
-            if fresh_start:
-                print("Automatic first setup: skipping old Telegram backup restore.")
-            else:
-                restored = await restore_from_remote(
-                    force_config=bool(remote_setup_done and not local_setup_done)
-                )
-                if not restored:
-                    raise RuntimeError(
-                        "بازیابی وضعیت از بکاپ تلگرام کامل نشد؛ برای جلوگیری از بالا آمدن با اطلاعات قدیمی، "
-                        "ربات متوقف شد. کانال‌های بکاپ و آخرین نسخه‌های ذخیره‌شده را بررسی کنید."
-                    )
-                mark_remote_state_ready()
-
-        else:
-
-            print(
-                "Remote Storage is not available."
+        # NEVER infer that missing setup markers mean this is a new bot.
+        # A missing marker can happen after a container/volume replacement.
+        # Preserve the local DB and restore only from a verified Telegram
+        # snapshot when needed. If no valid DB can be recovered, stop startup.
+        print("Checking Remote Storage...")
+        restored = await restore_from_remote(
+            force_config=bool(remote_setup_done and not local_setup_done)
+        )
+        if not restored:
+            raise RuntimeError(
+                "بازیابی دیتابیس و تنظیمات از بکاپ تلگرام کامل نشد؛ "
+                "برای محافظت از موجودی و سوابق مشتری‌ها ربات متوقف شد. "
+                "هیچ دیتابیسی پاک یا از نو ساخته نمی‌شود."
             )
+        mark_remote_state_ready()
 
         print(
             "Loading final configuration..."
@@ -300,7 +276,7 @@ async def main():
 
         # Never let init_db() silently create a fresh empty database when a
         # configured remote backup should contain the user's existing data.
-        if storage_enabled() and not fresh_start and not database_is_usable():
+        if not database_is_usable():
             raise RuntimeError(
                 "دیتابیس محلی وجود ندارد یا سالم نیست و نسخه معتبر قابل بازیابی "
                 "از تلگرام تأیید نشده است؛ برای جلوگیری از شروع با اطلاعات خالی، "
@@ -355,45 +331,14 @@ async def main():
 
         save_config(config)
 
-        # In fresh-start mode, replace the pinned Telegram snapshots with the
-        # clean database/config before accepting any customer interaction.
-        if fresh_start:
-            if storage_enabled() and not storage_started:
-                raise RuntimeError(
-                    "برای راه‌اندازی پاک، اتصال به هر سه کانال ذخیره‌سازی لازم است؛ "
-                    "ربات برای جلوگیری از ثبت ناقص اطلاعات متوقف شد."
-                )
-            if storage_started:
-                synced = await sync_all(force=True)
-                if not synced:
-                    raise RuntimeError(
-                        "بکاپ‌های تازه در تلگرام ذخیره نشدند؛ ربات تا تکمیل همگام‌سازی شروع نمی‌شود."
-                    )
-                set_fresh_start_complete(True)
-                marker_synced = await sync_all(force=True)
-                if not marker_synced:
-                    set_fresh_start_complete(False)
-                    raise RuntimeError(
-                        "ذخیره نشانگر تکمیل راه‌اندازی پاک در تلگرام ناموفق بود؛ ربات تا تکمیل بکاپ شروع نمی‌شود."
-                    )
-                mark_remote_state_ready()
-            with open(fresh_start_marker, "w", encoding="utf-8") as marker_file:
-                marker_file.write("completed\\n")
-            print("Fresh Hermes setup completed; old Telegram snapshots have been replaced.")
-        elif remote_setup_done and not local_setup_done:
-            os.makedirs("data", exist_ok=True)
-            with open(fresh_start_marker, "w", encoding="utf-8") as marker_file:
-                marker_file.write("completed\\n")
-
-        # On every normal restart, verify that Telegram accepts actual database
-        # and config uploads before registering any customer/payment handlers.
-        if not fresh_start:
-            synced = await sync_all(force=True)
-            if not synced:
-                raise RuntimeError(
-                    "بکاپ دیتابیس یا تنظیمات در تلگرام ثبت نشد؛ ربات تا برقراری بکاپ امن شروع نمی‌شود."
-                )
-            mark_remote_state_ready()
+        # Before accepting customer/payment handlers, verify that the current
+        # database and configuration can be backed up to Telegram.
+        synced = await sync_all(force=True)
+        if not synced:
+            raise RuntimeError(
+                "بکاپ دیتابیس یا تنظیمات در تلگرام ثبت نشد؛ ربات تا برقراری بکاپ امن شروع نمی‌شود."
+            )
+        mark_remote_state_ready()
 
         print(
             "Registering bot handlers..."
