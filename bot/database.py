@@ -216,6 +216,24 @@ def init_db():
         )
     """)
 
+    # Wallet history is an append-only financial ledger. Balance is calculated
+    # from these rows, so editing/deleting an old movement would silently alter
+    # a customer's money. All corrections must be new compensating entries.
+    cur.execute("""
+        CREATE TRIGGER IF NOT EXISTS wallet_transactions_no_update
+        BEFORE UPDATE ON wallet_transactions
+        BEGIN
+            SELECT RAISE(ABORT, 'wallet transaction history is immutable');
+        END
+    """)
+    cur.execute("""
+        CREATE TRIGGER IF NOT EXISTS wallet_transactions_no_delete
+        BEFORE DELETE ON wallet_transactions
+        BEGIN
+            SELECT RAISE(ABORT, 'wallet transaction history is immutable');
+        END
+    """)
+
     cur.execute("""
         CREATE TABLE IF NOT EXISTS used_payment_receipts (
             receipt_unique_id TEXT PRIMARY KEY,

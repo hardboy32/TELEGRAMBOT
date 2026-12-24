@@ -17,8 +17,8 @@ from bot.helpers import (
     service_name_from_volume, service_name_after_volume_change,
     service_admin_button_label, payment_receipt_token
 )
-from bot.alihapp import (
-    AliHappClient, AliHappError, extract_user_data, extract_subscription_url
+from bot.hermes_panel import (
+    HermesPanelClient, HermesPanelError, extract_user_data, extract_subscription_url
 )
 from bot.keyboards import main_menu
 from bot.remote_storage import store_media_message
@@ -106,7 +106,7 @@ from bot.database import (
 from bot.state_store import PersistentStateMap
 
 admin_states = PersistentStateMap("admin", ttl_seconds=24 * 60 * 60)
-_ali_admin_states = PersistentStateMap("ali_admin", ttl_seconds=30 * 60)
+_panel_admin_states = PersistentStateMap("ali_admin", ttl_seconds=30 * 60)
 _AUTO_APPROVAL_TASK = None
 
 
@@ -810,9 +810,9 @@ def auto_approval_text():
         "120": "۲ ساعت پس از دریافت رسید",
     }
     api_status = (
-        "🟢 کلید اتصال AliHapp تنظیم شده است."
-        if AliHappClient().configured
-        else "🔴 کلید ALIHAPP_API_KEY تنظیم نشده؛ تأیید خودکار و ساخت سرویس اجرا نخواهد شد."
+        "🟢 اتصال پنل هرمس تنظیم شده است."
+        if HermesPanelClient().configured
+        else "🔴 تنظیمات اتصال پنل هرمس کامل نیست؛ تأیید خودکار و ساخت اشتراک اجرا نخواهد شد."
     )
     return (
         "⏱️ تنظیم تأیید خودکار رسیدها\n\n"
@@ -2163,12 +2163,12 @@ def register(app, config):
             query.from_user.id,
             None
         )
-        # The AliHapp panel has its own persistent text workflow namespace.
+        # The HermesPanel panel has its own persistent text workflow namespace.
         # Returning to the main admin panel must cancel that state too.
-        _ali_admin_states.pop(query.from_user.id, None)
+        _panel_admin_states.pop(query.from_user.id, None)
 
         admin_states.pop(query.from_user.id, None)
-        _ali_admin_states.pop(query.from_user.id, None)
+        _panel_admin_states.pop(query.from_user.id, None)
         if _is_primary_admin(query.from_user.id, config):
             await query.message.edit_text("⚙️ پنل مدیریت — از دکمه‌های پایین استفاده کنید.")
             await query.message.reply_text("منوی مدیریت فعال است.", reply_markup=admin_reply_menu())
@@ -2208,7 +2208,7 @@ def register(app, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
             return
         value = query.data.rsplit("_", 1)[1]
-        if value != "manual" and not AliHappClient().configured:
+        if value != "manual" and not HermesPanelClient().configured:
             await query.answer(
                 "ابتدا کلید ALIHAPP_API_KEY را در تنظیمات هاست وارد کنید.",
                 show_alert=True
@@ -2456,7 +2456,7 @@ def register(app, config):
             await query.answer("مشتری هنوز رسید این سفارش را ارسال نکرده است.", show_alert=True)
             return
 
-        if not AliHappClient().configured:
+        if not HermesPanelClient().configured:
             await query.answer(
                 "⛔ اتصال سرویس برقرار نیست؛ پرداخت را فعلاً تأیید نکنید تا وجه مشتری بدون سرویس نماند.",
                 show_alert=True
@@ -2638,7 +2638,7 @@ def register(app, config):
         await query.answer("سفارش بدون اطلاع مشتری حذف شد.")
 
     # =========================================================
-    # Automatic AliHapp provisioning after payment approval
+    # Automatic HermesPanel provisioning after payment approval
     # Internal function only; no separate admin button.
     # =========================================================
 
@@ -2671,10 +2671,10 @@ def register(app, config):
             )
             return
 
-        # When AliHapp is configured, provision the VPN user directly.
-        # All provisioning must go through AliHapp; no legacy manual fallback.
-        alihapp = AliHappClient()
-        if alihapp.configured:
+        # When HermesPanel is configured, provision the VPN user directly.
+        # All provisioning must go through HermesPanel; no legacy manual fallback.
+        hermes_panel = HermesPanelClient()
+        if hermes_panel.configured:
             api_mutation_started = False
             try:
                 service = get_service(order.get("service_id")) if order.get("service_id") else None
@@ -2685,13 +2685,13 @@ def register(app, config):
 
                 api_mutation_started = True
                 if str(order.get("order_type") or "buy").lower() == "renew":
-                    api_user, subscription_url = await alihapp.renew_user(
+                    api_user, subscription_url = await hermes_panel.renew_user(
                         username=username,
                         add_volume_gb=volume_gb,
                     )
                     group_name = "تمدید اشتراک موجود"
                 else:
-                    api_user = await alihapp.create_user(
+                    api_user = await hermes_panel.create_user(
                         username=username,
                         volume_gb=volume_gb,
                         note=f"Hermes order #{order_id}",
@@ -2699,7 +2699,7 @@ def register(app, config):
                     group_name = "اکانت جدید"
                     subscription_url = extract_subscription_url(api_user)
                 if not subscription_url:
-                    raise AliHappError(
+                    raise HermesPanelError(
                         "اکانت ساخته شد، اما لینک اشتراک در پاسخ پنل دریافت نشد. "
                         "برای جلوگیری از ساخت تکراری، این سفارش را دوباره ثبت نکنید؛ اطلاعات کاربر را در پنل بررسی کنید."
                     )
@@ -2744,7 +2744,7 @@ def register(app, config):
                         ]),
                     )
                 except Exception as send_error:
-                    print(f"AliHapp customer notification error for order #{order_id}: {send_error}")
+                    print(f"HermesPanel customer notification error for order #{order_id}: {send_error}")
 
                 try:
                     await query.message.reply_text(
@@ -2761,7 +2761,7 @@ def register(app, config):
                     print(f"Admin provisioning callback acknowledgement failed for order #{order_id}: {notify_error}")
                 return
             except Exception as exc:
-                print(f"AliHapp provisioning error for order #{order_id}: {exc}")
+                print(f"HermesPanel provisioning error for order #{order_id}: {exc}")
                 # Before sending a mutation to the provider, failure is certain.
                 # After sending it, refund only an explicit 4xx rejection and
                 # only after confirming that no local subscription was saved.
@@ -2810,14 +2810,14 @@ def register(app, config):
                     if refunded:
                         await query.message.reply_text(
                             f"❌ فعال‌سازی سفارش #{order_id} انجام نشد؛ مبلغ به کیف پول مشتری برگشت داده شد.\n"
-                            f"جزئیات داخلی: <code>{html.escape(str(exc)[:900])}</code>",
+                            "جزئیات فنی در گزارش سرور ثبت شد.",
                             parse_mode=enums.ParseMode.HTML,
                         )
                     else:
                         await query.message.reply_text(
                             f"⚠️ نتیجه فعال‌سازی سفارش #{order_id} هنوز قطعی نیست. "
                             "تا بررسی نهایی، سفارش را دوباره اجرا نکنید.\n"
-                            f"جزئیات داخلی: <code>{html.escape(str(exc)[:900])}</code>",
+                            "جزئیات فنی در گزارش سرور ثبت شد.",
                             parse_mode=enums.ParseMode.HTML,
                         )
                 except Exception as notify_error:
@@ -3999,22 +3999,22 @@ def register(app, config):
                         show_alert=True
                     )
                     return
-                alihapp = AliHappClient()
-                if not alihapp.configured:
+                hermes_panel = HermesPanelClient()
+                if not hermes_panel.configured:
                     await query.answer(
                         "برای حذف امن این سفارش، ابتدا اتصال سرویس را فعال کنید.",
                         show_alert=True
                     )
                     return
                 try:
-                    remote_user = await alihapp.get_user(username)
+                    remote_user = await hermes_panel.get_user(username)
                     if remote_user:
                         await query.answer(
                             "این نام کاربری هنوز در سرویس وجود دارد؛ ابتدا اکانت را از سرویس حذف کنید.",
                             show_alert=True
                         )
                         return
-                except AliHappError as exc:
+                except HermesPanelError as exc:
                     if "404" not in str(exc) and "not found" not in str(exc).lower():
                         await query.answer(
                             "وضعیت اکانت در سرویس مشخص نشد؛ برای جلوگیری از حذف اشتباه، سفارش نگه داشته شد.",
@@ -4144,7 +4144,7 @@ def register(app, config):
             f"📅 ایجاد: {format_jalali_datetime(sub.get('created_at'))}\n\n"
             f"⚙️ کانفیگ:\n<code>{html.escape(cfg)}</code>\n"
         )
-        api = AliHappClient()
+        api = HermesPanelClient()
         if api.configured and sub.get("username"):
             try:
                 raw = await api.get_user(sub["username"])
@@ -4174,7 +4174,7 @@ def register(app, config):
         if saved_url.startswith(("https://", "http://")):
             text += f"\n🔗 لینک ذخیره‌شده:\n{html.escape(saved_url)}"
 
-        # AliHapp is authoritative for live account state. Do not expose
+        # HermesPanel is authoritative for live account state. Do not expose
         # local-only status or username/config edits that could desynchronize it.
         rows = [
             [
@@ -4219,7 +4219,7 @@ def register(app, config):
             await query.answer("اشتراک پیدا نشد.", show_alert=True)
             return
         try:
-            await AliHappClient().reset_user(sub["username"])
+            await HermesPanelClient().reset_user(sub["username"])
             clear_subscription_alerts(sub_id)
             await query.answer("مصرف حجم در سرویس ریست شد.")
             query.data = f"admin_s_{sub_id}"
@@ -4239,7 +4239,7 @@ def register(app, config):
             await query.answer("اشتراک پیدا نشد.", show_alert=True)
             return
         try:
-            await AliHappClient().update_user(sub["username"], status=status)
+            await HermesPanelClient().update_user(sub["username"], status=status)
             update_subscription_status(sub_id, status)
             await query.answer("وضعیت اکانت در سرویس تغییر کرد.")
             query.data = f"admin_s_{sub_id}"
@@ -4278,8 +4278,8 @@ def register(app, config):
             return
         try:
             try:
-                await AliHappClient().delete_user(sub["username"])
-            except AliHappError as exc:
+                await HermesPanelClient().delete_user(sub["username"])
+            except HermesPanelError as exc:
                 error_text = str(exc).lower()
                 # A remote 404 means the account is already absent; synchronize
                 # the local record instead of leaving a stale active entry.
@@ -5527,7 +5527,7 @@ def register(app, config):
         while True:
             try:
                 mode = _auto_approval_value()
-                if mode != "manual" and AliHappClient().configured:
+                if mode != "manual" and HermesPanelClient().configured:
                     delay = int(mode)
                     due_orders = get_due_receipt_orders(delay, limit=30)
                     for order in due_orders:
@@ -5543,7 +5543,7 @@ def register(app, config):
                                     f"🧾 سفارش: #{order_id}\n"
                                     f"👤 کاربر: {order.get('user_id')}\n"
                                     f"💰 مبلغ: {format_price(order.get('final_price') or 0)} تومان\n"
-                                    "در حال ساخت سرویس در AliHapp..."
+                                    "در حال آماده‌سازی اشتراک شما..."
                                 )
                             except Exception as notify_error:
                                 print(f"Auto approval admin notification failed #{order_id}: {notify_error}")

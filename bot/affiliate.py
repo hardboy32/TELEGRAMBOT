@@ -146,7 +146,7 @@ def record_affiliate_commission(customer_id, order_id):
             return False
         # Prefer the rate captured atomically when the order was created.
         # This makes later admin rate changes affect only future orders, even
-        # when card approval or AliHapp provisioning is delayed.
+        # when card approval or HermesPanel provisioning is delayed.
         attribution = cur.execute("""
             SELECT affiliate_id, commission_percent
             FROM affiliate_order_rates

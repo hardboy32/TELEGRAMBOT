@@ -10,4 +10,4 @@ On the first successful startup, Hermes automatically:
 
 The pinned config backup receives a completion marker. This marker is checked on later starts, so the reset runs only once even if the host replaces the container filesystem.
 
-AliHapp accounts are not modified. Only Hermes-local settings/database and their Telegram backup snapshots are reset. Keep the three configured storage channels accessible to the bot; the clean setup must complete a successful backup sync before customer handlers are enabled.
+HermesPanel accounts are not modified. Only Hermes-local settings/database and their Telegram backup snapshots are reset. Keep the three configured storage channels accessible to the bot; the clean setup must complete a successful backup sync before customer handlers are enabled.

@@ -1,4 +1,4 @@
-"""AliHapp / PasarGuard API client for Hermes VPN.
+"""HermesPanel / سرویس پنل API client for Hermes VPN.
 
 The API key is read only from ALIHAPP_API_KEY. Never put it in config.json
 or commit it to the repository.
@@ -11,7 +11,7 @@ from urllib.parse import quote
 import aiohttp
 
 
-class AliHappError(RuntimeError):
+class HermesPanelError(RuntimeError):
     pass
 
 
@@ -24,7 +24,7 @@ _USER_MUTATION_LOCKS = {}
 def _user_mutation_lock(username):
     normalized = str(username or "").strip().casefold()
     if not normalized:
-        raise AliHappError("نام کاربری برای تغییر حجم معتبر نیست.")
+        raise HermesPanelError("نام کاربری برای تغییر حجم معتبر نیست.")
     return _USER_MUTATION_LOCKS.setdefault(normalized, asyncio.Lock())
 
 
@@ -52,14 +52,14 @@ async def find_available_username(api, base_username):
     """Use the exact requested name, or try every possible two-digit suffix."""
     base = str(base_username or "").strip()
     if len(base) < 6:
-        raise AliHappError("نام کاربری باید حداقل ۶ کاراکتر باشد.")
+        raise HermesPanelError("نام کاربری باید حداقل ۶ کاراکتر باشد.")
     if len(base) > 30:
-        raise AliHappError("نام کاربری نباید بیشتر از ۳۰ کاراکتر باشد.")
+        raise HermesPanelError("نام کاربری نباید بیشتر از ۳۰ کاراکتر باشد.")
 
     async def is_taken(candidate):
         try:
             payload = await api.get_user(candidate)
-        except AliHappError as exc:
+        except HermesPanelError as exc:
             message = str(exc).casefold()
             if "404" in message or "not found" in message:
                 return False
@@ -68,7 +68,7 @@ async def find_available_username(api, base_username):
         data = extract_user_data(payload)
         remote_username = str(data.get("username") or "").strip()
         if remote_username and remote_username.casefold() != candidate.casefold():
-            raise AliHappError(
+            raise HermesPanelError(
                 "پاسخ بررسی نام کاربری از سرویس قابل تشخیص نیست؛ دوباره تلاش کنید."
             )
         # A successful lookup means the requested name is already occupied.
@@ -84,7 +84,7 @@ async def find_available_username(api, base_username):
         if not await is_taken(candidate):
             return candidate
 
-    raise AliHappError(
+    raise HermesPanelError(
         "نام کاربری اصلی و تمام پسوندهای دورقمی ممکن قبلاً استفاده شده‌اند؛ لطفاً نام دیگری انتخاب کنید."
     )
 
@@ -104,11 +104,11 @@ def extract_subscription_url(payload):
     return ""
 
 
-class AliHappClient:
+class HermesPanelClient:
     def __init__(self, base_url=None, api_key=None, timeout=20):
         self.base_url = (
             base_url or os.getenv("ALIHAPP_API_URL", "https://fast.alihapp.com:8000/api")
-        ).rstrip("/")
+        ).strip().rstrip("/")
         self.api_key = api_key or os.getenv("ALIHAPP_API_KEY", "").strip()
         self.timeout = aiohttp.ClientTimeout(total=timeout)
 
@@ -117,8 +117,10 @@ class AliHappClient:
         return bool(self.api_key)
 
     async def request(self, method, path, *, payload=None):
+        if not self.base_url:
+            raise HermesPanelError("نشانی اتصال سرویس تنظیم نشده است.")
         if not self.api_key:
-            raise AliHappError("کلید API علی‌هاپ در متغیر ALIHAPP_API_KEY تنظیم نشده است.")
+            raise HermesPanelError("کلید اتصال سرویس تنظیم نشده است.")
 
         url = f"{self.base_url}/{path.lstrip('/')}"
         headers = {"X-Api-Key": self.api_key, "Accept": "application/json"}
@@ -132,10 +134,9 @@ class AliHappClient:
                 ) as response:
                     raw = await response.text()
                     if response.status >= 400:
-                        # Do not include request headers or the API key in errors.
-                        detail = raw[:700] if raw else response.reason
-                        raise AliHappError(
-                            f"خطای API علی‌هاپ ({response.status}): {detail}"
+                        # Never forward raw upstream error bodies or host details.
+                        raise HermesPanelError(
+                            f"عملیات سرویس هرمس ناموفق بود ({response.status})."
                         )
                     if not raw:
                         return {}
@@ -144,7 +145,9 @@ class AliHappClient:
                     except Exception:
                         return {"raw": raw}
         except aiohttp.ClientError as exc:
-            raise AliHappError(f"ارتباط با API علی‌هاپ برقرار نشد: {exc}") from exc
+            raise HermesPanelError(
+                "ارتباط با سرویس هرمس برقرار نشد؛ کمی بعد دوباره تلاش کنید."
+            ) from exc
 
     async def admin_info(self):
         return await self.request("GET", "/admin")
@@ -154,7 +157,7 @@ class AliHappClient:
 
     async def get_default_group_id(self):
         """Resolve the single Hermes access group by its stable panel name."""
-        # Use only the documented simple-groups endpoint. The AliHapp API
+        # Use only the documented simple-groups endpoint. The HermesPanel API
         # documentation does not expose /group/{id}, and the optional
         # ?all=true parameter can trigger an unnecessary groups.read denial.
         response = await self.request("GET", "/groups/simple")
@@ -168,7 +171,7 @@ class AliHappClient:
         if isinstance(groups, dict):
             groups = groups.get("groups", groups.get("items", groups.get("data", [])))
         if not isinstance(groups, list):
-            raise AliHappError("پاسخ فهرست گروه‌های علی‌هاپ معتبر نیست.")
+            raise HermesPanelError("پاسخ فهرست گروه‌های دسترسی معتبر نیست.")
 
         matches = [
             group for group in groups
@@ -176,8 +179,8 @@ class AliHappClient:
             and str(group.get("name", "")).strip().casefold() == "alihapp"
         ]
         if len(matches) != 1:
-            raise AliHappError(
-                "گروه alihapp در فهرست گروه‌های علی‌هاپ پیدا نشد یا نام آن تکراری است؛ ساخت سرویس متوقف شد."
+            raise HermesPanelError(
+                "گروه دسترسی پیش‌فرض در پنل پیدا نشد یا نام آن تکراری است؛ ساخت اشتراک متوقف شد."
             )
         group_id = matches[0].get("id")
         try:
@@ -185,15 +188,14 @@ class AliHappClient:
         except (TypeError, ValueError):
             group_id = 0
         if group_id <= 0:
-            raise AliHappError("شناسه گروه alihapp در پاسخ علی‌هاپ معتبر نیست.")
+            raise HermesPanelError("شناسه گروه دسترسی پیش‌فرض معتبر نیست.")
         return group_id
 
     async def get_user(self, username):
         return await self.request("GET", f"/user/{quote(str(username), safe='')}")
 
     async def create_user(self, username, volume_gb=None, expire=None, note=None, data_limit_bytes=None):
-        # The panel currently has one access group named "alihapp".
-        # Resolve its numeric ID from the API and explicitly assign it so the
+        # Resolve the configured access-group ID and explicitly assign it so the
         # new user's subscription contains the group's configured hosts.
         group_id = await self.get_default_group_id()
         payload = {
@@ -220,10 +222,10 @@ class AliHappClient:
         if status is not None:
             allowed = {"active", "disabled", "on_hold"}
             if str(status) not in allowed:
-                raise AliHappError("وضعیت انتخاب‌شده برای اکانت معتبر نیست.")
+                raise HermesPanelError("وضعیت انتخاب‌شده برای اکانت معتبر نیست.")
             payload["status"] = str(status)
         if not payload:
-            raise AliHappError("هیچ تغییری برای تمدید سرویس مشخص نشده است.")
+            raise HermesPanelError("هیچ تغییری برای تمدید سرویس مشخص نشده است.")
         return await self.request(
             "PUT", f"/user/{quote(str(username), safe='')}", payload=payload
         )
@@ -235,15 +237,15 @@ class AliHappClient:
         """
         amount_gb = int(add_volume_gb)
         if amount_gb <= 0:
-            raise AliHappError("مقدار افزایش حجم باید بیشتر از صفر باشد.")
+            raise HermesPanelError("مقدار افزایش حجم باید بیشتر از صفر باشد.")
 
         async with _user_mutation_lock(username):
             current = await self.get_user(username)
             user_data = extract_user_data(current)
             current_limit = int(user_data.get("data_limit") or 0)
             if current_limit <= 0:
-                raise AliHappError(
-                    "سقف حجم کاربر در علی‌هاپ نامحدود یا نامشخص است؛ افزایش خودکار انجام نشد."
+                raise HermesPanelError(
+                    "سقف حجم کاربر در پنل هرمس نامحدود یا نامشخص است؛ افزایش خودکار انجام نشد."
                 )
 
             # Read and write under the same per-username lock. This preserves
@@ -261,7 +263,7 @@ class AliHappClient:
         """Replace an account's total quota under the shared mutation lock."""
         amount_gb = int(volume_gb)
         if amount_gb <= 0:
-            raise AliHappError("سقف حجم باید بیشتر از صفر باشد.")
+            raise HermesPanelError("سقف حجم باید بیشتر از صفر باشد.")
         async with _user_mutation_lock(username):
             return await self.update_user(username, volume_gb=amount_gb)
 

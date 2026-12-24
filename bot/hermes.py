@@ -1,5 +1,5 @@
 import asyncio
-from bot.alihapp import AliHappClient, AliHappError, extract_user_data
+from bot.hermes_panel import HermesPanelClient, HermesPanelError, extract_user_data
 from bot.database import (
     get_active_subscriptions,
     claim_subscription_alert,
@@ -38,7 +38,7 @@ async def get_subscription_info(username):
     if not username:
         return {"success": False, "message": "نام کاربری ثبت نشده است."}
 
-    api = AliHappClient()
+    api = HermesPanelClient()
     if not api.configured:
         return {"success": False, "message": "اتصال سرویس تنظیم نشده است."}
 
@@ -62,10 +62,10 @@ async def get_subscription_info(username):
             "remaining_percent": remaining_percent,
             "remaining": _format_remaining(limit, used),
         }
-    except (AliHappError, TypeError, ValueError) as exc:
+    except (HermesPanelError, TypeError, ValueError) as exc:
         return {"success": False, "message": str(exc)}
     except Exception as exc:
-        print(f"AliHapp subscription lookup failed for {username}: {exc}")
+        print(f"Hermes subscription lookup failed for {username}: {exc}")
         return {"success": False, "message": "خطا در دریافت اطلاعات اشتراک."}
 
 
@@ -96,7 +96,7 @@ async def check_low_volume_once(client, config):
             if "(404)" in error_message or "User not found" in error_message:
                 if username not in _missing_user_404_logged:
                     print(
-                        f"Hermes monitor: AliHapp user {username} was not found (404); "
+                        f"Hermes monitor: remote-panel user {username} was not found (404); "
                         "subscription data was left unchanged."
                     )
                     _missing_user_404_logged.add(username)
