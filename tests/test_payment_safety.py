@@ -736,7 +736,7 @@ class HermesPanelClientTests(unittest.IsolatedAsyncioTestCase):
             raise AssertionError(f"Unexpected API call: {method} {path}")
 
         client.request = fake_request
-        with self.assertRaisesRegex(Exception, "گروه دسترسی هرمس"):
+        with self.assertRaisesRegex(Exception, "گروه دسترسی پیش‌فرض"):
             await client.create_user("pari_12345", 10)
 
     async def test_create_user_sends_group_proxy_table_and_byte_quota(self):
