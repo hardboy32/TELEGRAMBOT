@@ -106,7 +106,7 @@ from bot.database import (
 from bot.state_store import PersistentStateMap
 
 admin_states = PersistentStateMap("admin", ttl_seconds=24 * 60 * 60)
-_panel_admin_states = PersistentStateMap("panel_admin", ttl_seconds=30 * 60)
+_panel_admin_states = PersistentStateMap("ali_admin", ttl_seconds=30 * 60)
 _AUTO_APPROVAL_TASK = None
 
 
@@ -208,7 +208,7 @@ def admin_panel_keyboard():
             [
                 InlineKeyboardButton(
                     "🧰 مدیریت اشتراک‌ها",
-                    callback_data="panel_admin_home"
+                    callback_data="ali_admin_home"
                 )
             ],
             [
@@ -877,7 +877,7 @@ def register(app, config):
         )
         if allowed:
             return
-        if data.startswith(("admin_", "panel_admin_", "svc_", "store_")):
+        if data.startswith(("admin_", "ali_admin_", "svc_", "store_")):
             try:
                 await query.message.edit_reply_markup(None)
             except Exception:
@@ -1239,7 +1239,7 @@ def register(app, config):
             await message.reply_text(
                 "🧰 مدیریت اشتراک‌ها را باز کنید:",
                 reply_markup=InlineKeyboardMarkup([[
-                    InlineKeyboardButton("ورود به مدیریت اشتراک‌ها", callback_data="panel_admin_home")
+                    InlineKeyboardButton("ورود به مدیریت اشتراک‌ها", callback_data="ali_admin_home")
                 ]])
             )
             raise StopPropagation
