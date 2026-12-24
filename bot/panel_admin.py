@@ -15,7 +15,7 @@ from bot.database import (
 from bot.state_store import PersistentStateMap
 
 
-states = PersistentStateMap("panel_admin", ttl_seconds=30 * 60)
+states = PersistentStateMap("ali_admin", ttl_seconds=30 * 60)
 _admin_states = PersistentStateMap("admin", ttl_seconds=24 * 60 * 60)
 _GB = 1024 ** 3
 
@@ -203,7 +203,7 @@ def register(app, config):
         if text in navigation_labels:
             states.pop(user_id, None)
 
-    @app.on_callback_query(filters.regex(r"^panel_admin_home$"))
+    @app.on_callback_query(filters.regex(r"^ali_admin_home$"))
     async def panel_admin_home(client, query):
         if not primary_admin(query.from_user.id, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
@@ -214,7 +214,7 @@ def register(app, config):
         await query.message.edit_text("🛰️ مدیریت هرمس\n\nعملیات مدیریتی مستقیماً روی پنل هرمس انجام می‌شود.", reply_markup=_home_keyboard())
         await query.answer()
 
-    @app.on_callback_query(filters.regex(r"^panel_admin_local_search$"))
+    @app.on_callback_query(filters.regex(r"^ali_admin_local_search$"))
     async def panel_admin_local_search(client, query):
         if not primary_admin(query.from_user.id, config):
             return
@@ -225,7 +225,7 @@ def register(app, config):
         )
         await query.answer()
 
-    @app.on_callback_query(filters.regex(r"^panel_admin_local_\d+$"))
+    @app.on_callback_query(filters.regex(r"^ali_admin_local_\d+$"))
     async def panel_admin_local_open(client, query):
         if not primary_admin(query.from_user.id, config):
             return
@@ -240,7 +240,7 @@ def register(app, config):
         except Exception as exc:
             await query.answer("دریافت اطلاعات اشتراک ناموفق بود؛ گزارش فنی در سرور ثبت شد.", show_alert=True)
 
-    @app.on_callback_query(filters.regex(r"^panel_admin_bulk_start$"))
+    @app.on_callback_query(filters.regex(r"^ali_admin_bulk_start$"))
     async def panel_admin_bulk_start(client, query):
         if not primary_admin(query.from_user.id, config):
             return
@@ -252,7 +252,7 @@ def register(app, config):
         )
         await query.answer()
 
-    @app.on_callback_query(filters.regex(r"^panel_admin_bulk_confirm$"))
+    @app.on_callback_query(filters.regex(r"^ali_admin_bulk_confirm$"))
     async def panel_admin_bulk_confirm(client, query):
         if not primary_admin(query.from_user.id, config):
             return
@@ -286,7 +286,7 @@ def register(app, config):
             report.append("\nموارد ناموفق:\n" + "\n".join(failed[:15]))
         await query.message.edit_text("\n".join(report), reply_markup=_home_keyboard())
 
-    @app.on_callback_query(filters.regex(r"^panel_admin_search$"))
+    @app.on_callback_query(filters.regex(r"^ali_admin_search$"))
     async def panel_admin_search(client, query):
         if not primary_admin(query.from_user.id, config):
             return
@@ -294,7 +294,7 @@ def register(app, config):
         await query.message.edit_text("نام کاربری اشتراک را بفرستید تا اطلاعات زنده آن از هرمس دریافت شود.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("لغو", callback_data="ali_admin_home")]]))
         await query.answer()
 
-    @app.on_callback_query(filters.regex(r"^panel_admin_stats$"))
+    @app.on_callback_query(filters.regex(r"^ali_admin_stats$"))
     async def panel_admin_stats(client, query):
         if not primary_admin(query.from_user.id, config):
             return
@@ -328,7 +328,7 @@ def register(app, config):
         except Exception as exc:
             await query.message.edit_text("❌ دریافت آمار ناموفق بود؛ گزارش فنی در سرور ثبت شد.", reply_markup=_home_keyboard())
 
-    @app.on_callback_query(filters.regex(r"^panel_admin_diagnostics$"))
+    @app.on_callback_query(filters.regex(r"^ali_admin_diagnostics$"))
     async def panel_admin_diagnostics(client, query):
         if not primary_admin(query.from_user.id, config):
             await query.answer("دسترسی ندارید.", show_alert=True)
@@ -398,7 +398,7 @@ def register(app, config):
             reply_markup=_home_keyboard(),
         )
 
-    @app.on_callback_query(filters.regex(r"^panel_admin_group$"))
+    @app.on_callback_query(filters.regex(r"^ali_admin_group$"))
     async def panel_admin_group(client, query):
         if not primary_admin(query.from_user.id, config):
             return
@@ -416,7 +416,7 @@ def register(app, config):
         except Exception as exc:
             await query.answer(f"خطا: {str(exc)[:180]}", show_alert=True)
 
-    @app.on_callback_query(filters.regex(r"^panel_admin_(pause|resume|reset)_([A-Za-z0-9_-]{1,32})$"))
+    @app.on_callback_query(filters.regex(r"^ali_admin_(pause|resume|reset)_([A-Za-z0-9_-]{1,32})$"))
     async def panel_admin_user_action(client, query):
         if not primary_admin(query.from_user.id, config):
             return
@@ -440,7 +440,7 @@ def register(app, config):
         except Exception as exc:
             await query.answer(f"عملیات انجام نشد: {str(exc)[:160]}", show_alert=True)
 
-    @app.on_callback_query(filters.regex(r"^panel_admin_(addvol|limit|days)_([A-Za-z0-9_-]{1,32})$"))
+    @app.on_callback_query(filters.regex(r"^ali_admin_(addvol|limit|days)_([A-Za-z0-9_-]{1,32})$"))
     async def panel_admin_user_edit_prompt(client, query):
         if not primary_admin(query.from_user.id, config):
             return
