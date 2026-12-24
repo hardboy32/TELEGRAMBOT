@@ -13,7 +13,7 @@ from pyrogram.types import (
 )
 
 from bot.helpers import (
-    admin, primary_admin, format_price, save_config, format_jalpanel_datetime,
+    admin, primary_admin, format_price, save_config, format_jalali_datetime,
     service_name_from_volume, service_name_after_volume_change,
     service_admin_button_label, payment_receipt_token
 )
@@ -2210,7 +2210,7 @@ def register(app, config):
         value = query.data.rsplit("_", 1)[1]
         if value != "manual" and not HermesPanelClient().configured:
             await query.answer(
-                "ابتدا کلید HERMES_PANEL_API_KEY را در تنظیمات هاست وارد کنید.",
+                "ابتدا کلید ALIHAPP_API_KEY را در تنظیمات هاست وارد کنید.",
                 show_alert=True
             )
             return
@@ -2381,7 +2381,7 @@ def register(app, config):
         text += (
             f"🔵 وضعیت: {_order_status_label(order.get('status'))}\n"
             f"🧾 رسید: {'ثبت شده' if str(order.get('receipt_file_id') or '').strip() else 'هنوز ارسال نشده'}\n"
-            f"📅 تاریخ: {format_jalpanel_datetime(order.get('created_at'))}"
+            f"📅 تاریخ: {format_jalali_datetime(order.get('created_at'))}"
         )
 
         await query.message.edit_text(
@@ -3412,7 +3412,7 @@ def register(app, config):
             f"💰 مبلغ درخواستی: {format_price(invoice.get('total_amount'))} تومان\n"
             f"✅ پرداخت قبلی ثبت‌شده: {format_price(invoice.get('paid_amount') or 0)} تومان\n"
             f"💵 مانده فاکتور: {format_price(remaining)} تومان\n"
-            f"📅 تاریخ درخواست: {format_jalpanel_datetime(invoice.get('created_at'))}\n\n"
+            f"📅 تاریخ درخواست: {format_jalali_datetime(invoice.get('created_at'))}\n\n"
             "⚠️ مبلغ واریزی روی رسید بانکی را با مبلغ درخواستی بالا تطبیق دهید؛ تصویر رسید به‌تنهایی تأیید بانکی محسوب نمی‌شود.",
             parse_mode=enums.ParseMode.HTML,
             reply_markup=InlineKeyboardMarkup([
@@ -3574,7 +3574,7 @@ def register(app, config):
             f"🆔 شناسه: <code>{target_id}</code>\n"
             f"📛 نام: {html.escape(str(name))}\n"
             f"🔗 یوزرنیم تلگرام: {html.escape(str(uname))}\n"
-            f"📅 عضویت: {format_jalpanel_datetime(user.get('joined_at'))}\n"
+            f"📅 عضویت: {format_jalali_datetime(user.get('joined_at'))}\n"
             f"👥 دعوت موفق: {ref_count}\n"
             f"🧾 تعداد سفارش: {len(orders)}\n"
             f"📦 تعداد اشتراک: {len(subs)}\n"
@@ -3661,7 +3661,7 @@ def register(app, config):
                 amount = int(item.get("amount") or 0)
                 status = str(item.get("status") or "").lower()
                 title = html.escape(str(item.get("title") or "—"))
-                stamp = html.escape(str(format_jalpanel_datetime(item.get("occurred_at"))))
+                stamp = html.escape(str(format_jalali_datetime(item.get("occurred_at"))))
 
                 if entry_type == "order":
                     method = "کیف پول" if item.get("method") == "wallet" else "کارت‌به‌کارت"
@@ -3831,7 +3831,7 @@ def register(app, config):
             text += f"💰 مبلغ قابل پرداخت: {format_price(order['final_price'])} تومان\n"
         text += (
             f"🔵 وضعیت: {_order_status_label(order.get('status'))}\n"
-            f"📅 تاریخ: {format_jalpanel_datetime(order.get('created_at'))}"
+            f"📅 تاریخ: {format_jalali_datetime(order.get('created_at'))}"
         )
 
         rows = []
@@ -4141,7 +4141,7 @@ def register(app, config):
             f"📦 سرویس: {html.escape(str(sub.get('service_name') or '—'))}\n"
             f"👤 نام کاربری: <code>{html.escape(str(sub.get('username') or '—'))}</code>\n"
             f"🔵 وضعیت: {html.escape(status_label)}\n"
-            f"📅 ایجاد: {format_jalpanel_datetime(sub.get('created_at'))}\n\n"
+            f"📅 ایجاد: {format_jalali_datetime(sub.get('created_at'))}\n\n"
             f"⚙️ کانفیگ:\n<code>{html.escape(cfg)}</code>\n"
         )
         api = HermesPanelClient()
@@ -4521,7 +4521,7 @@ def register(app, config):
                     f"\n<b>{index}. {kind}</b>",
                     f"💵 {sign}{format_price(abs(amount))} تومان",
                     f"🧾 {description}{reference}{actor}",
-                    f"🕒 {html.escape(str(format_jalpanel_datetime(item.get('created_at'))))}",
+                    f"🕒 {html.escape(str(format_jalali_datetime(item.get('created_at'))))}",
                 ])
         else:
             lines.append("هنوز تراکنشی برای این کیف پول ثبت نشده است.")
