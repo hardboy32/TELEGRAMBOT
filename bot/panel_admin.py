@@ -340,7 +340,7 @@ def register(app, config):
             await query.message.edit_text(
                 "🧪 نتیجه بررسی اتصال هرمس\n\n"
                 "🔴 کلید اتصال در تنظیمات هاست پیدا نشد.\n"
-                "متغیرهای HERMES_PANEL_API_URL و HERMES_PANEL_API_KEY باید در بخش Variables هاست تنظیم شوند.",
+                "متغیر ALIHAPP_API_KEY باید در بخش Variables هاست تنظیم شود؛ نشانی پیش‌فرض API از قبل تنظیم شده است.",
                 reply_markup=_home_keyboard(),
             )
             return
@@ -356,10 +356,6 @@ def register(app, config):
                 return "کلید معتبر است، اما این دسترسی مجاز نیست (403)"
             if "(404)" in message:
                 return "مسیر یا مورد در پنل پیدا نشد (404)"
-            if "HERMES_PANEL_GROUP_NAME" in message:
-                return "نام گروه دسترسی در متغیر HERMES_PANEL_GROUP_NAME تنظیم نشده است."
-            if "HERMES_PANEL_API_URL" in message:
-                return "نشانی اتصال در متغیر HERMES_PANEL_API_URL تنظیم نشده است."
             return "ارتباط یا پاسخ ناموفق بود"
 
         try:
