@@ -50,7 +50,7 @@ class ConfigSecretTests(unittest.TestCase):
                 "BOT_TOKEN": "bot-secret",
                 "payment_card": "4111111111111111",
                 "payment_name": "Card Owner",
-                "HERMES_PANEL_API_KEY": "panel-secret",
+                "ALIHAPP_API_KEY": "panel-secret",
                 "support_username": "@hermes",
             }, path)
             with open(path, "r", encoding="utf-8") as source:
@@ -63,7 +63,7 @@ class ConfigSecretTests(unittest.TestCase):
             with open(path, "w", encoding="utf-8") as target:
                 json.dump({
                     "BOT_TOKEN": "bot-secret",
-                    "HERMES_PANEL_API_KEY": "panel-secret",
+                    "ALIHAPP_API_KEY": "panel-secret",
                     "support_username": "@hermes",
                 }, target)
             with patch.object(remote_storage, "CONFIG_PATH", path):
