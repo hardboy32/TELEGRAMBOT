@@ -87,13 +87,13 @@ class HandlerPrecedenceTests(unittest.TestCase):
             -17,
         )
 
-    def test_ali_admin_text_and_admin_media_run_before_broad_broadcast_handler(self):
+    def test_panel_admin_text_and_admin_media_run_before_broad_broadcast_handler(self):
         broadcast_group = _message_handler_group(
             "bot/admin_handlers.py", "admin_broadcast_message"
         )
         self.assertEqual(broadcast_group, -2)
         self.assertEqual(
-            _message_handler_group("bot/ali_admin.py", "ali_admin_text"),
+            _message_handler_group("bot/panel_admin.py", "panel_admin_text"),
             -3,
         )
         self.assertEqual(
@@ -101,7 +101,7 @@ class HandlerPrecedenceTests(unittest.TestCase):
             -3,
         )
 
-    def test_all_reply_keyboard_labels_cancel_admin_and_ali_admin_input_states(self):
+    def test_all_reply_keyboard_labels_cancel_admin_and_panel_admin_input_states(self):
         user_labels = _keyboard_labels("bot/keyboards.py", "main_menu")
         admin_labels = _keyboard_labels("bot/admin_handlers.py", "admin_reply_menu")
         all_labels = user_labels | admin_labels
@@ -110,7 +110,7 @@ class HandlerPrecedenceTests(unittest.TestCase):
             "bot/admin_handlers.py", "cancel_admin_input_on_customer_navigation"
         )
         ali_navigation = _navigation_labels(
-            "bot/ali_admin.py", "cancel_ali_admin_input_on_customer_navigation"
+            "bot/panel_admin.py", "cancel_panel_admin_input_on_customer_navigation"
         )
 
         self.assertEqual(sorted(all_labels - admin_navigation), [])
@@ -316,7 +316,7 @@ class HandlerPrecedenceTests(unittest.TestCase):
 
     def test_switching_between_admin_panels_clears_the_other_persistent_state(self):
         admin_home = _function("bot/admin_handlers.py", "admin_home")
-        ali_home = _function("bot/ali_admin.py", "ali_admin_home")
+        ali_home = _function("bot/panel_admin.py", "panel_admin_home")
 
         self.assertTrue(
             any(
@@ -324,7 +324,7 @@ class HandlerPrecedenceTests(unittest.TestCase):
                 and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "pop"
                 and isinstance(node.func.value, ast.Name)
-                and node.func.value.id == "_ali_admin_states"
+                and node.func.value.id == "_panel_admin_states"
                 for node in ast.walk(admin_home)
             )
         )
@@ -342,7 +342,7 @@ class HandlerPrecedenceTests(unittest.TestCase):
     def test_start_and_admin_commands_reset_stale_input_states(self):
         for path, name in (
             ("bot/admin_handlers.py", "cancel_admin_input_on_customer_navigation"),
-            ("bot/ali_admin.py", "cancel_ali_admin_input_on_customer_navigation"),
+            ("bot/panel_admin.py", "cancel_panel_admin_input_on_customer_navigation"),
         ):
             with self.subTest(handler=name, path=path):
                 source = ast.get_source_segment(
