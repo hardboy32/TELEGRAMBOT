@@ -9,7 +9,7 @@ SECRET_CONFIG_KEYS = (
     "bot_token",
     "payment_card",
     "payment_name",
-    "hermes_panel_api_key"
+    "alihapp_api_key"
 )
 
 
@@ -207,7 +207,7 @@ def apply_restored_config(config, path="config.json"):
         config[key] = value
 
 
-def format_jalpanel_datetime(value):
+def format_jalali_datetime(value):
     """Format a stored Gregorian timestamp as a Jalali date and local time."""
     from datetime import datetime
 
