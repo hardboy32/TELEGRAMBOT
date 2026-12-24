@@ -50,7 +50,7 @@ from bot.helpers import (
     normalize_username,
     valid_username,
     format_price,
-    format_jalpanel_datetime,
+    format_jalali_datetime,
     payment_receipt_token
 )
 
@@ -273,7 +273,7 @@ def _wallet_transactions_text(entries, offset):
             f"<b>{index}. {html.escape(transaction_type)}</b>\n"
             f"💰 مبلغ: <b>{sign}{format_price(abs(amount))} تومان</b>\n"
             f"🧾 {description}{reference}\n"
-            f"📅 {html.escape(str(format_jalpanel_datetime(item.get('created_at'))))}"
+            f"📅 {html.escape(str(format_jalali_datetime(item.get('created_at'))))}"
         )
         if index < offset + len(entries):
             lines.append("")
@@ -1053,7 +1053,7 @@ def register(app, config):
                     f"📦 {order['service_name']}\n"
                     f"💰 {format_price(order['final_price'])} تومان\n"
                     f"🔵 {_order_status_label(order.get('status'))}\n"
-                    f"📅 {format_jalpanel_datetime(order.get('created_at'))}\n"
+                    f"📅 {format_jalali_datetime(order.get('created_at'))}\n"
                 )
 
             await message.reply_text(
@@ -1078,7 +1078,7 @@ def register(app, config):
                 "",
                 f"🆔 شناسه: {user_id}",
                 f"👤 نام کاربری: {user.get('username') or 'ندارد'}",
-                f"📅 عضویت: {format_jalpanel_datetime(user.get('joined_at'))}",
+                f"📅 عضویت: {format_jalali_datetime(user.get('joined_at'))}",
             ]
             invoices = get_user_invoices(user_id, 10)
             pending = [x for x in invoices if x.get("status") == "pending"]
@@ -2248,7 +2248,7 @@ def register(app, config):
                     )
                 receipt_lines.extend([
                     f"🔵 وضعیت: {_order_status_label(order.get('status'))}",
-                    f"📅 تاریخ: {format_jalpanel_datetime(order.get('created_at'))}",
+                    f"📅 تاریخ: {format_jalali_datetime(order.get('created_at'))}",
                 ])
 
                 await client.send_photo(
